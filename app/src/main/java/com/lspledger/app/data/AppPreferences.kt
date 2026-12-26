@@ -26,6 +26,16 @@ data class AiConfig(
         get() = baseUrl.isNotBlank() && model.isNotBlank() && apiKey.isNotBlank()
 }
 
+data class WebDavConfig(
+    val url: String = "https://dav.jianguoyun.com/dav/LspLedger/",
+    val username: String = "",
+    val password: String = "",
+    val encryptPassword: String = ""
+) {
+    val isConfigured: Boolean
+        get() = url.isNotBlank() && username.isNotBlank() && password.isNotBlank()
+}
+
 class AppPreferences(context: Context) {
     private val prefs = context.applicationContext.getSharedPreferences("lspledger_prefs", Context.MODE_PRIVATE)
 
@@ -34,6 +44,9 @@ class AppPreferences(context: Context) {
 
     private val _aiConfig = MutableStateFlow(loadAiConfig())
     val aiConfig: StateFlow<AiConfig> = _aiConfig.asStateFlow()
+
+    private val _webDavConfig = MutableStateFlow(loadWebDavConfig())
+    val webDavConfig: StateFlow<WebDavConfig> = _webDavConfig.asStateFlow()
 
     fun setSilentAutoRecord(enabled: Boolean) {
         prefs.edit().putBoolean(KEY_SILENT_AUTO, enabled).apply()
@@ -60,11 +73,33 @@ class AppPreferences(context: Context) {
         apiKey = prefs.getString(KEY_AI_API_KEY, "") ?: ""
     )
 
+    fun saveWebDavConfig(url: String, username: String, password: String, encryptPassword: String) {
+        val cleanedUrl = url.trim().let { if (it.endsWith("/")) it else "$it/" }
+        prefs.edit()
+            .putString(KEY_WEBDAV_URL, cleanedUrl)
+            .putString(KEY_WEBDAV_USER, username.trim())
+            .putString(KEY_WEBDAV_PASS, password.trim())
+            .putString(KEY_BACKUP_ENC_PASS, encryptPassword.trim())
+            .apply()
+        _webDavConfig.value = WebDavConfig(cleanedUrl, username.trim(), password.trim(), encryptPassword.trim())
+    }
+
+    private fun loadWebDavConfig(): WebDavConfig = WebDavConfig(
+        url = prefs.getString(KEY_WEBDAV_URL, "https://dav.jianguoyun.com/dav/LspLedger/") ?: "https://dav.jianguoyun.com/dav/LspLedger/",
+        username = prefs.getString(KEY_WEBDAV_USER, "") ?: "",
+        password = prefs.getString(KEY_WEBDAV_PASS, "") ?: "",
+        encryptPassword = prefs.getString(KEY_BACKUP_ENC_PASS, "") ?: ""
+    )
+
     companion object {
         private const val KEY_SILENT_AUTO = "silent_auto_record"
         private const val KEY_AI_BASE_URL = "ai_base_url"
         private const val KEY_AI_MODEL = "ai_model"
         private const val KEY_AI_API_KEY = "ai_api_key"
+        private const val KEY_WEBDAV_URL = "webdav_url"
+        private const val KEY_WEBDAV_USER = "webdav_user"
+        private const val KEY_WEBDAV_PASS = "webdav_pass"
+        private const val KEY_BACKUP_ENC_PASS = "backup_enc_pass"
         const val HIGH_CONFIDENCE_THRESHOLD = 0.85f
     }
 }

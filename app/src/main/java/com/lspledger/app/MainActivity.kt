@@ -52,6 +52,7 @@ import com.lspledger.app.engine.LocalKotlinRuleEngine
 import com.lspledger.app.ipc.BillIngestProvider
 import com.lspledger.app.ui.AddRecordOverlay
 import com.lspledger.app.ui.CategoryManagerOverlay
+import com.lspledger.app.ui.DataSyncSection
 import com.lspledger.app.ui.RulesAiSection
 import com.lspledger.app.ui.StatsSection
 import com.lspledger.app.ui.formatTimeShort
@@ -96,6 +97,7 @@ private fun LspLedgerRootScreen() {
     val correctionLogs by repository.correctionLogs.collectAsState()
     val silentAutoRecord by appPrefs.silentAutoRecord.collectAsState()
     val aiConfig by appPrefs.aiConfig.collectAsState()
+    val webDavConfig by appPrefs.webDavConfig.collectAsState()
     val xposedStatus by LspLedgerApp.xposedStatus.collectAsState()
     val ruleEngine = remember { LocalKotlinRuleEngine() }
 
@@ -348,18 +350,17 @@ private fun LspLedgerRootScreen() {
                                 )
                             }
                         }
-                        item { SmallTitle(text = "数据与同步（纯本地离线）") }
                         item {
-                            Card(modifier = Modifier.fillMaxWidth()) {
-                                BasicComponent(
-                                    title = "WebDAV 云同步与加密备份",
-                                    summary = "阶段 4 实现"
-                                )
-                                BasicComponent(
-                                    title = "历史账单导入导出",
-                                    summary = "支持微信/支付宝 CSV、钱迹迁移（阶段 4 实现）"
-                                )
-                            }
+                            DataSyncSection(
+                                repository = repository,
+                                categories = categories,
+                                transactions = transactions,
+                                customRules = customRules,
+                                webDavConfig = webDavConfig,
+                                onSaveWebDavConfig = { url, user, pass, encPass ->
+                                    appPrefs.saveWebDavConfig(url, user, pass, encPass)
+                                }
+                            )
                         }
                     }
                 }
