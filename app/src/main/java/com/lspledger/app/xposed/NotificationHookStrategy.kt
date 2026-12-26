@@ -77,17 +77,16 @@ class NotificationHookStrategy(
             .filter { it.isNotEmpty() }
             .joinToString(" | ")
 
-        // Check body (not contact title) for both bill keywords and an explicit currency amount
-        if (body.isEmpty() || !looksLikeBillEvent(body)) return
+        // Forward complete notification text when it contains any bill/payment keyword (no strict pre-filter)
+        if (combined.isEmpty() || !BILL_KEYWORDS.any { combined.contains(it, ignoreCase = true) }) return
 
-        val sanitized = sanitizeSensitiveDigits(combined)
         val appContext = resolveCurrentApplication() ?: return
 
         executor.execute {
             try {
                 val bundle = Bundle().apply {
-                    putString("source", sourceTag)
-                    putString("raw_text", sanitized)
+                    putString("source", "${sourceTag}_NOTICE")
+                    putString("raw_text", combined)
                 }
                 val reply = appContext.contentResolver.call(
                     INGEST_URI,

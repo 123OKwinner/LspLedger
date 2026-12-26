@@ -134,7 +134,19 @@ class LocalKotlinRuleEngine : RuleEngine {
         )
     }
 
+    private val jsonCentsRegex = Regex("\"(?:amount|recAmount|receiveAmount|total_fee)\"\\s*:\\s*(\\d{1,9})")
+    private val jsonYuanFeeRegex = Regex("\"fee\"\\s*:\\s*\"?(\\d{1,7}(?:\\.\\d{1,2})?)\"?")
+
     private fun extractAmountCents(text: String): Long? {
+        // 1. Raw JSON cents fields (e.g. WeChat LuckyMoney "amount":1 or "recAmount":1)
+        jsonCentsRegex.find(text)?.groupValues?.getOrNull(1)?.toLongOrNull()?.let { cents ->
+            if (cents > 0L) return cents
+        }
+        // 2. Raw JSON yuan fee field (e.g. WeChat Remittance "fee":0.01)
+        jsonYuanFeeRegex.find(text)?.groupValues?.getOrNull(1)?.toDoubleOrNull()?.let { yuan ->
+            if (yuan > 0.0) return (yuan * 100.0).roundToLong()
+        }
+        // 3. Standard text / XML currency patterns
         val searchArea = text.substringAfter(" | ", text)
         val match = currencyPrefixRegex.find(searchArea)
             ?: currencySuffixRegex.find(searchArea)

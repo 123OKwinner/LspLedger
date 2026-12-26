@@ -10,14 +10,11 @@ import io.github.libxposed.api.XposedModule
 import java.util.concurrent.Executors
 
 /**
- * WeChat core payment & bill hook strategy (inspired by AutoAccounting DatabaseHooker).
+ * WeChat WCDB hook strategy.
  *
- * Hooks WeChat's WCDB `SQLiteDatabase.insertWithOnConflict` on `message` and `AppMessage` tables:
- * - message.type == 318767153: WeChat Pay service notifications (exact amount, merchant, card)
- * - message.type == 419430449: Personal transfers (`<feedesc>`, `<paysubtype>`, `isSend`)
- * - message.type == 436207665: Red packets (`<sendertitle>`, `<feedesc>`, `isSend`)
- * - message.type == 10000: Group collections / system payment notices
- * - AppMessage.type == 2000: Transfer AppMessage XML
+ * Captures complete raw payloads for payment/transfer/red-packet/system rows in `message`
+ * and `AppMessage` tables (ignoring normal chat text/image/voice types) and forwards the
+ * full raw message directly to `BillIngestProvider` so `raw_events` preserves the exact source data.
  */
 class WeChatDatabaseHookStrategy(
     private val module: XposedModule,
@@ -66,149 +63,29 @@ class WeChatDatabaseHookStrategy(
         if (table != TABLE_MESSAGE && table != TABLE_APP_MESSAGE) return
         val type = values.getAsInteger("type") ?: return
 
-        if (table == TABLE_MESSAGE && type in WATCHED_MSG_TYPES) {
-            val isSend = values.getAsInteger("isSend")
-            module.log(Log.INFO, TAG, "event=wechat_db_seen table=$table type=$type isSend=$isSend")
-        } else if (table == TABLE_APP_MESSAGE) {
-            module.log(Log.INFO, TAG, "event=wechat_db_seen table=$table type=$type")
+        if (table == TABLE_MESSAGE && type !in WATCHED_MSG_TYPES) return
+
+        val isSend = values.getAsInteger("isSend")
+        val talker = values.getAsString("talker").orEmpty()
+        val rawBody = when (table) {
+            TABLE_MESSAGE -> values.getAsString("content").orEmpty()
+            TABLE_APP_MESSAGE -> values.getAsString("xml")
+                ?.ifBlank { values.getAsString("description").orEmpty() }
+                .orEmpty()
+            else -> ""
+        }.trim()
+
+        if (rawBody.isEmpty()) return
+
+        module.log(Log.INFO, TAG, "event=wechat_db_raw table=$table type=$type isSend=$isSend len=${rawBody.length}")
+
+        val fullRaw = buildString {
+            append("[WCDB table=$table type=$type isSend=$isSend")
+            if (talker.isNotEmpty()) append(" talker=$talker")
+            append("]\n")
+            append(rawBody.take(MAX_RAW_LEN))
         }
-
-        val formattedEvent: String? = when (table) {
-            TABLE_MESSAGE -> when (type) {
-                TYPE_MSG_BOX -> parsePayMsgBox(values)
-                TYPE_TRANSFER -> parseTransfer(values)
-                TYPE_RED_PACKAGE -> parseRedPackage(values)
-                TYPE_GROUP_SYSTEM -> parseGroupSystem(values)
-                else -> null
-            }
-            TABLE_APP_MESSAGE -> if (type == APPMSG_TYPE_TRANSFER) {
-                parseAppMsgTransfer(values)
-            } else {
-                null
-            }
-            else -> null
-        }
-
-        if (!formattedEvent.isNullOrBlank()) {
-            dispatchToIngest(formattedEvent)
-        }
-    }
-
-    /** WeChat Pay official receipt / payment notice (type=318767153) */
-    private fun parsePayMsgBox(values: ContentValues): String? {
-        val xml = values.getAsString("content") ?: return null
-        val title = extractXmlTag(xml, "title").orEmpty()
-        val des = extractXmlTag(xml, "des").orEmpty()
-        val displayName = extractXmlTag(xml, "display_name").orEmpty()
-
-        val combined = listOf(displayName, title, des)
-            .map { it.replace(Regex("\\s+"), " ").trim() }
-            .filter { it.isNotEmpty() }
-            .joinToString(" | ")
-
-        if (combined.isEmpty()) return null
-        val isBill = PAY_BOX_KEYWORDS.any { combined.contains(it) }
-        return if (isBill) sanitizeDigits(combined) else null
-    }
-
-    /** Personal WeChat transfer (type=419430449) */
-    private fun parseTransfer(values: ContentValues): String? {
-        val xml = values.getAsString("content") ?: return null
-        val isSend = values.getAsInteger("isSend") ?: 0
-        val feeDesc = extractXmlTag(xml, "feedesc").orEmpty()
-        val paySubType = extractXmlTag(xml, "paysubtype")?.toIntOrNull() ?: 1
-        val memo = extractXmlTag(xml, "pay_memo").orEmpty()
-
-        if (feeDesc.isEmpty()) return null
-
-        // paysubtype: 1=initiated, 3=received/accepted, 4=refunded
-        module.log(Log.INFO, TAG, "event=wechat_transfer_xml isSend=$isSend paySubType=$paySubType feeDesc=$feeDesc")
-        val directionLabel = when {
-            paySubType == 4 -> "微信转账退还到账"
-            paySubType == 3 -> "微信转账已收款到账"
-            isSend == 1 -> "微信转账支付"
-            else -> "微信转账待收款"
-        }
-
-        // Only skip passive unaccepted incoming transfer
-        if (directionLabel == "微信转账待收款") {
-            return null
-        }
-
-        val summary = buildString {
-            append(directionLabel)
-            append(" | 金额 ")
-            append(feeDesc)
-            if (memo.isNotEmpty()) {
-                append(" | 备注 ")
-                append(memo)
-            }
-        }
-        return sanitizeDigits(summary)
-    }
-
-    /** WeChat Red Packet (type=436207665) */
-    private fun parseRedPackage(values: ContentValues): String? {
-        val xml = values.getAsString("content") ?: return null
-        val isSend = values.getAsInteger("isSend") ?: 0
-        val senderTitle = extractXmlTag(xml, "sendertitle").orEmpty()
-        val feeDesc = extractXmlTag(xml, "feedesc").orEmpty()
-
-        // Only record outgoing red packets if amount is present, or capture as event for confirmation
-        val label = if (isSend == 1) "微信发红包支付" else "微信收到红包"
-        if (feeDesc.isEmpty() && isSend != 1) return null
-
-        val summary = buildString {
-            append(label)
-            if (feeDesc.isNotEmpty()) {
-                append(" | 金额 ")
-                append(feeDesc)
-            }
-            if (senderTitle.isNotEmpty()) {
-                append(" | ")
-                append(senderTitle)
-            }
-        }
-        return sanitizeDigits(summary)
-    }
-
-    /** System messages such as group collection or red packet claim notices (type=10000) */
-    private fun parseGroupSystem(values: ContentValues): String? {
-        val content = values.getAsString("content")?.trim().orEmpty()
-        if (content.isEmpty()) return null
-        val hasMoney = Regex("(?:¥|￥)\\s*\\d+(?:\\.\\d{1,2})?|\\d+(?:\\.\\d{1,2})?\\s*元").containsMatchIn(content)
-        if (!hasMoney) return null
-        if (!content.contains("群收款") && !content.contains("红包") && !content.contains("转账") && !content.contains("零钱")) {
-            return null
-        }
-        val clean = content.replace(Regex("<[^>]+>"), "").replace(Regex("\\s+"), " ").trim()
-        return sanitizeDigits("微信系统通知 | $clean")
-    }
-
-    /** AppMessage transfer fallback (table=AppMessage, type=2000) */
-    private fun parseAppMsgTransfer(values: ContentValues): String? {
-        val xml = values.getAsString("xml") ?: return null
-        val feeDesc = extractXmlTag(xml, "feedesc").orEmpty()
-        if (feeDesc.isEmpty()) return null
-        val memo = extractXmlTag(xml, "pay_memo").orEmpty()
-        val summary = buildString {
-            append("微信转账支付 | 金额 ")
-            append(feeDesc)
-            if (memo.isNotEmpty()) append(" | 备注 $memo")
-        }
-        return sanitizeDigits(summary)
-    }
-
-    private fun extractXmlTag(xml: String, tag: String): String? {
-        val regex = Regex("<$tag>(?:<!\\[CDATA\\[)?(.*?)(?:\\]\\]>)?<\\/$tag>", RegexOption.DOT_MATCHES_ALL)
-        return regex.find(xml)?.groupValues?.getOrNull(1)?.trim()
-    }
-
-    private fun sanitizeDigits(text: String): String {
-        return LONG_DIGITS_PATTERN.replace(text) { m ->
-            val v = m.value
-            if (v.length <= 8) v else "${v.take(2)}****${v.takeLast(4)}"
-        }
+        dispatchToIngest(fullRaw)
     }
 
     private fun dispatchToIngest(rawText: String) {
@@ -216,7 +93,7 @@ class WeChatDatabaseHookStrategy(
         executor.execute {
             try {
                 val bundle = Bundle().apply {
-                    putString("source", "WECHAT")
+                    putString("source", "WECHAT_DB")
                     putString("raw_text", rawText)
                 }
                 val reply = app.contentResolver.call(INGEST_URI, "ingest_bill", null, bundle)
@@ -241,6 +118,7 @@ class WeChatDatabaseHookStrategy(
 
     private companion object {
         const val TAG = "LspLedgerXposed"
+        const val MAX_RAW_LEN = 1800
         val INGEST_URI: Uri = Uri.parse("content://com.lspledger.app.ingest")
 
         val WCDB_CANDIDATE_CLASSES = listOf(
@@ -255,12 +133,6 @@ class WeChatDatabaseHookStrategy(
         const val TYPE_TRANSFER = 419430449
         const val TYPE_GROUP_SYSTEM = 10000
         const val TYPE_RED_PACKAGE = 436207665
-        const val APPMSG_TYPE_TRANSFER = 2000
         val WATCHED_MSG_TYPES = setOf(TYPE_MSG_BOX, TYPE_TRANSFER, TYPE_GROUP_SYSTEM, TYPE_RED_PACKAGE)
-
-        val PAY_BOX_KEYWORDS = listOf(
-            "微信支付", "付款", "收款", "扣费", "消费", "退款", "到账", "零钱通", "转账", "红包", "账单"
-        )
-        val LONG_DIGITS_PATTERN = Regex("\\d{8,}")
     }
 }
