@@ -21,40 +21,58 @@ class WeChatDatabaseHookStrategy(
     private val classLoader: ClassLoader
 ) {
     private val executor = Executors.newSingleThreadExecutor()
+    private val seenTables = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
 
     fun install(): Boolean {
         var hookedCount = 0
         for (className in WCDB_CANDIDATE_CLASSES) {
             val clazz = runCatching { classLoader.loadClass(className) }.getOrNull() ?: continue
-            val method = runCatching {
-                clazz.getDeclaredMethod(
-                    "insertWithOnConflict",
-                    String::class.java,
-                    String::class.java,
-                    ContentValues::class.java,
-                    Int::class.javaPrimitiveType
-                )
-            }.getOrNull() ?: continue
+            val methods = listOfNotNull(
+                runCatching {
+                    clazz.getDeclaredMethod(
+                        "insertWithOnConflict",
+                        String::class.java,
+                        String::class.java,
+                        ContentValues::class.java,
+                        Int::class.javaPrimitiveType
+                    )
+                }.getOrNull(),
+                runCatching {
+                    clazz.getDeclaredMethod(
+                        "updateWithOnConflict",
+                        String::class.java,
+                        ContentValues::class.java,
+                        String::class.java,
+                        Array<String>::class.java,
+                        Int::class.javaPrimitiveType
+                    )
+                }.getOrNull()
+            )
 
-            method.isAccessible = true
-            module.hook(method)
-                .setExceptionMode(XposedInterface.ExceptionMode.DEFAULT)
-                .intercept { chain ->
-                    val result = chain.proceed()
-                    try {
-                        val table = chain.args.getOrNull(0) as? String
-                        val values = chain.args.getOrNull(2) as? ContentValues
-                        if (table != null && values != null) {
-                            handleInsert(table, values)
+            for (method in methods) {
+                method.isAccessible = true
+                val isUpdate = method.name == "updateWithOnConflict"
+                module.hook(method)
+                    .setExceptionMode(XposedInterface.ExceptionMode.DEFAULT)
+                    .intercept { chain ->
+                        val result = chain.proceed()
+                        try {
+                            val table = chain.args.getOrNull(0) as? String
+                            val values = (if (isUpdate) chain.args.getOrNull(1) else chain.args.getOrNull(2)) as? ContentValues
+                            if (table != null && values != null) {
+                                if (seenTables.size < 12 && seenTables.add(table)) {
+                                    module.log(Log.INFO, TAG, "event=wcdb_alive method=${method.name} table=$table")
+                                }
+                                handleInsert(table, values)
+                            }
+                        } catch (t: Throwable) {
+                            module.log(Log.WARN, TAG, "event=wechat_db_inspect_error", t)
                         }
-                    } catch (t: Throwable) {
-                        module.log(Log.WARN, TAG, "event=wechat_db_inspect_error", t)
+                        result
                     }
-                    result
-                }
-
-            hookedCount++
-            module.log(Log.INFO, TAG, "event=wechat_wcdb_hooked class=$className")
+                hookedCount++
+            }
+            module.log(Log.INFO, TAG, "event=wechat_wcdb_hooked class=$className methods=${methods.size}")
         }
         return hookedCount > 0
     }

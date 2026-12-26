@@ -37,7 +37,10 @@ class WeChatNetSceneHookStrategy(
                     }
 
                     val remitMethods = bridge.findMethod {
-                        searchPackages("com.tencent.mm.plugin.remittance.model")
+                        searchPackages(
+                            "com.tencent.mm.plugin.remittance.model",
+                            "com.tencent.mm.wallet_core.tenpay.model"
+                        )
                         matcher {
                             name = "onGYNetEnd"
                             paramTypes("int", "java.lang.String", "org.json.JSONObject")

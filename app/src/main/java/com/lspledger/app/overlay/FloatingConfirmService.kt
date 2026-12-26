@@ -3,6 +3,7 @@ package com.lspledger.app.overlay
 import android.app.Service
 import android.content.Context
 import android.content.Intent
+import android.content.res.Configuration
 import android.graphics.Color
 import android.graphics.PixelFormat
 import android.graphics.drawable.GradientDrawable
@@ -25,8 +26,9 @@ import com.lspledger.app.data.formatCents
 import kotlin.math.roundToLong
 
 /**
- * HyperOS-styled bottom floating confirmation card.
- * Allows editing the recognized amount, toggling Expense/Income, and switching category before saving.
+ * Large, thumb-friendly HyperOS-styled bottom floating confirmation sheet.
+ * Supports editing the recognized amount, toggling Expense/Income, switching categories,
+ * and big full-width Ignore / Confirm buttons.
  */
 class FloatingConfirmService : Service() {
 
@@ -67,46 +69,68 @@ class FloatingConfirmService : Service() {
         var currentType = initialType
         var selectedCategory: CategoryEntity? = null
 
-        val isDark = (resources.configuration.uiMode and android.content.res.Configuration.UI_MODE_NIGHT_MASK) ==
-            android.content.res.Configuration.UI_MODE_NIGHT_YES
-        val cardBgColor = if (isDark) Color.parseColor("#F51E2024") else Color.parseColor("#FAFFFFFF")
-        val borderColor = if (isDark) Color.parseColor("#24FFFFFF") else Color.parseColor("#18000000")
-        val primaryTextColor = if (isDark) Color.parseColor("#F0F2F5") else Color.parseColor("#222222")
-        val secondaryTextColor = if (isDark) Color.parseColor("#9BA1A8") else Color.parseColor("#666666")
-        val inputBgColor = if (isDark) Color.parseColor("#2A2D34") else Color.parseColor("#F4F6F9")
-        val chipUnselectedBg = if (isDark) Color.parseColor("#2A2D34") else Color.parseColor("#F0F2F5")
+        val isDark = (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) ==
+            Configuration.UI_MODE_NIGHT_YES
+        val cardBgColor = if (isDark) Color.parseColor("#FA1E2024") else Color.parseColor("#FCFFFFFF")
+        val borderColor = if (isDark) Color.parseColor("#2AFFFFFF") else Color.parseColor("#1A000000")
+        val primaryTextColor = if (isDark) Color.parseColor("#F2F4F7") else Color.parseColor("#1D1E20")
+        val secondaryTextColor = if (isDark) Color.parseColor("#9DA3AB") else Color.parseColor("#666A70")
+        val inputBgColor = if (isDark) Color.parseColor("#2B2F37") else Color.parseColor("#F3F5F8")
+        val chipUnselectedBg = if (isDark) Color.parseColor("#2B2F37") else Color.parseColor("#F0F2F5")
+
+        // Outer wrapper gives clean horizontal margins while keeping the card wide
+        val outerWrapper = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(12), dp(8), dp(12), dp(20))
+        }
 
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(16), dp(14), dp(16), dp(14))
+            setPadding(dp(20), dp(18), dp(20), dp(18))
             background = GradientDrawable().apply {
                 setColor(cardBgColor)
-                cornerRadius = dp(20).toFloat()
+                cornerRadius = dp(24).toFloat()
                 setStroke(dp(1), borderColor)
             }
-            elevation = dp(10).toFloat()
+            elevation = dp(14).toFloat()
         }
 
-        // Header row: source + type toggle pill + editable amount
-        val header = LinearLayout(this).apply {
+        // Top row: source title + Expense/Income toggle button
+        val topBar = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
         }
 
         val titleView = TextView(this).apply {
             text = "LspLedger · ${formatSourceLabel(source)}"
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
             setTextColor(secondaryTextColor)
+            paint.isFakeBoldText = true
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
         }
 
         val typeToggleBtn = TextView(this).apply {
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
-            setPadding(dp(10), dp(4), dp(10), dp(4))
-            layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.WRAP_CONTENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT
-            ).apply { rightMargin = dp(8) }
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
+            paint.isFakeBoldText = true
+            setPadding(dp(14), dp(8), dp(14), dp(8))
+        }
+
+        topBar.addView(titleView)
+        topBar.addView(typeToggleBtn)
+        root.addView(topBar)
+
+        // Amount row: big ¥ prefix + large editable EditText
+        val amountRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, dp(12), 0, dp(8))
+        }
+
+        val currencyLabel = TextView(this).apply {
+            text = "¥"
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 24f)
+            paint.isFakeBoldText = true
+            setPadding(0, 0, dp(8), 0)
         }
 
         val amountInput = EditText(this).apply {
@@ -117,51 +141,53 @@ class FloatingConfirmService : Service() {
                 setHintTextColor(secondaryTextColor)
             }
             inputType = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 18f)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 26f)
             paint.isFakeBoldText = true
-            gravity = Gravity.END
-            minWidth = dp(84)
-            setPadding(dp(8), dp(4), dp(8), dp(4))
+            minHeight = dp(48)
+            setPadding(dp(14), dp(8), dp(14), dp(8))
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
             background = GradientDrawable().apply {
                 setColor(inputBgColor)
-                cornerRadius = dp(10).toFloat()
+                cornerRadius = dp(14).toFloat()
             }
         }
 
-        header.addView(titleView)
-        header.addView(typeToggleBtn)
-        header.addView(amountInput)
-        root.addView(header)
+        amountRow.addView(currencyLabel)
+        amountRow.addView(amountInput)
+        root.addView(amountRow)
 
         // Raw summary text
         val summaryView = TextView(this).apply {
-            text = rawText.take(64)
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+            text = rawText.replace("\n", " ").take(80)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
             setTextColor(primaryTextColor)
-            setPadding(0, dp(6), 0, dp(10))
+            setPadding(0, dp(4), 0, dp(14))
             maxLines = 2
         }
         root.addView(summaryView)
 
-        // Category quick chips
+        // Category quick chips (larger touch targets)
         val chipScroll = HorizontalScrollView(this).apply {
             isHorizontalScrollBarEnabled = false
         }
         val chipRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
+            setPadding(0, 0, 0, dp(4))
         }
         chipScroll.addView(chipRow)
         root.addView(chipScroll)
 
         fun rebuildChipsAndTypeUi() {
             val isExpense = currentType == RecordType.EXPENSE
+            val accentColor = if (isExpense) Color.parseColor("#FF5C5C") else Color.parseColor("#00C48C")
             typeToggleBtn.text = if (isExpense) "支出 ⇄" else "收入 ⇄"
-            typeToggleBtn.setTextColor(if (isExpense) Color.parseColor("#FF5C5C") else Color.parseColor("#00C48C"))
+            typeToggleBtn.setTextColor(accentColor)
             typeToggleBtn.background = GradientDrawable().apply {
                 setColor(if (isExpense) Color.parseColor("#22E53935") else Color.parseColor("#2200A86B"))
-                cornerRadius = dp(10).toFloat()
+                cornerRadius = dp(12).toFloat()
             }
-            amountInput.setTextColor(if (isExpense) Color.parseColor("#FF5C5C") else Color.parseColor("#00C48C"))
+            currencyLabel.setTextColor(accentColor)
+            amountInput.setTextColor(accentColor)
 
             val filtered = allCategories.filter { it.type == currentType }
             if (selectedCategory == null || selectedCategory?.type != currentType) {
@@ -173,15 +199,16 @@ class FloatingConfirmService : Service() {
                 val isSelected = cat.id == selectedCategory?.id
                 val tv = TextView(this).apply {
                     text = cat.name
-                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
-                    setPadding(dp(12), dp(6), dp(12), dp(6))
+                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
+                    paint.isFakeBoldText = isSelected
+                    setPadding(dp(16), dp(10), dp(16), dp(10))
                     layoutParams = LinearLayout.LayoutParams(
                         LinearLayout.LayoutParams.WRAP_CONTENT,
                         LinearLayout.LayoutParams.WRAP_CONTENT
-                    ).apply { rightMargin = dp(8) }
+                    ).apply { rightMargin = dp(10) }
                     background = GradientDrawable().apply {
                         setColor(if (isSelected) Color.parseColor("#0D84FF") else chipUnselectedBg)
-                        cornerRadius = dp(12).toFloat()
+                        cornerRadius = dp(14).toFloat()
                     }
                     setTextColor(if (isSelected) Color.WHITE else primaryTextColor)
                     setOnClickListener {
@@ -199,18 +226,26 @@ class FloatingConfirmService : Service() {
         }
         rebuildChipsAndTypeUi()
 
-        // Action buttons
+        // Full-width large bottom action buttons (Ignore + Confirm)
         val actions = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.END
-            setPadding(0, dp(12), 0, 0)
+            setPadding(0, dp(16), 0, 0)
         }
 
         val ignoreBtn = TextView(this).apply {
             text = "忽略"
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
-            setTextColor(Color.parseColor("#666666"))
-            setPadding(dp(16), dp(8), dp(16), dp(8))
+            gravity = Gravity.CENTER
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f)
+            paint.isFakeBoldText = true
+            setTextColor(primaryTextColor)
+            minHeight = dp(48)
+            background = GradientDrawable().apply {
+                setColor(chipUnselectedBg)
+                cornerRadius = dp(14).toFloat()
+            }
+            layoutParams = LinearLayout.LayoutParams(0, dp(48), 1f).apply {
+                rightMargin = dp(10)
+            }
             setOnClickListener {
                 removeCurrentOverlay()
                 stopSelf()
@@ -219,14 +254,16 @@ class FloatingConfirmService : Service() {
 
         val confirmBtn = TextView(this).apply {
             text = "确认入账"
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
+            gravity = Gravity.CENTER
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f)
             setTextColor(Color.WHITE)
             paint.isFakeBoldText = true
-            setPadding(dp(18), dp(8), dp(18), dp(8))
+            minHeight = dp(48)
             background = GradientDrawable().apply {
                 setColor(Color.parseColor("#0D84FF"))
-                cornerRadius = dp(12).toFloat()
+                cornerRadius = dp(14).toFloat()
             }
+            layoutParams = LinearLayout.LayoutParams(0, dp(48), 1.4f)
             setOnClickListener {
                 val editedYuan = amountInput.text?.toString()?.trim()?.toDoubleOrNull()
                 if (editedYuan == null || editedYuan <= 0.0) {
@@ -242,7 +279,7 @@ class FloatingConfirmService : Service() {
                     amountCents = finalCents,
                     categoryId = catId,
                     tags = listOf(formatSourceLabel(source)),
-                    note = rawText.take(48),
+                    note = rawText.replace("\n", " ").take(48),
                     source = source
                 )
                 if (chosenName != suggestedCategory || currentType != initialType) {
@@ -267,6 +304,7 @@ class FloatingConfirmService : Service() {
         actions.addView(ignoreBtn)
         actions.addView(confirmBtn)
         root.addView(actions)
+        outerWrapper.addView(root)
 
         val params = WindowManager.LayoutParams(
             WindowManager.LayoutParams.MATCH_PARENT,
@@ -276,17 +314,17 @@ class FloatingConfirmService : Service() {
             PixelFormat.TRANSLUCENT
         ).apply {
             gravity = Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
-            y = dp(32)
-            horizontalMargin = 0.04f
+            y = dp(12)
+            @Suppress("DEPRECATION")
             softInputMode = WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE
         }
 
         try {
-            root.alpha = 0f
-            root.translationY = dp(48).toFloat()
-            wm.addView(root, params)
-            overlayView = root
-            root.animate()
+            outerWrapper.alpha = 0f
+            outerWrapper.translationY = dp(64).toFloat()
+            wm.addView(outerWrapper, params)
+            overlayView = outerWrapper
+            outerWrapper.animate()
                 .alpha(1f)
                 .translationY(0f)
                 .setDuration(220L)
@@ -318,11 +356,11 @@ class FloatingConfirmService : Service() {
             resources.displayMetrics
         ).toInt()
 
-    private fun formatSourceLabel(source: String): String = when (source) {
-        "WECHAT" -> "微信"
-        "ALIPAY" -> "支付宝"
-        "UNIONPAY" -> "云闪付"
-        "SANDBOX" -> "模拟测试"
+    private fun formatSourceLabel(source: String): String = when {
+        source.startsWith("WECHAT") -> "微信"
+        source.startsWith("ALIPAY") -> "支付宝"
+        source.startsWith("UNIONPAY") -> "云闪付"
+        source == "SANDBOX" -> "模拟测试"
         else -> source
     }
 
