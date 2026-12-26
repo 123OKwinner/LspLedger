@@ -1,0 +1,56 @@
+package com.lspledger.app.data
+
+enum class RecordType(val dbValue: String, val label: String) {
+    EXPENSE("EXPENSE", "支出"),
+    INCOME("INCOME", "收入");
+
+    companion object {
+        fun fromDb(value: String): RecordType =
+            entries.firstOrNull { it.dbValue == value } ?: EXPENSE
+    }
+}
+
+data class CategoryEntity(
+    val id: Long = 0L,
+    val name: String,
+    val type: RecordType,
+    val colorHex: String,
+    val sortOrder: Int = 0
+)
+
+data class TransactionItem(
+    val id: Long = 0L,
+    val type: RecordType,
+    val amountCents: Long,
+    val categoryId: Long,
+    val categoryName: String,
+    val categoryColorHex: String,
+    val tags: List<String> = emptyList(),
+    val note: String = "",
+    val source: String = "MANUAL",
+    val occurredAt: Long = System.currentTimeMillis()
+)
+
+data class CategoryStat(
+    val categoryId: Long,
+    val categoryName: String,
+    val colorHex: String,
+    val totalCents: Long,
+    val count: Int,
+    val ratio: Float
+)
+
+data class DailyStat(
+    val dayLabel: String,
+    val expenseCents: Long,
+    val incomeCents: Long
+)
+
+fun formatCents(cents: Long): String {
+    val negative = cents < 0
+    val abs = kotlin.math.abs(cents)
+    val yuan = abs / 100
+    val fen = abs % 100
+    val prefix = if (negative) "-" else ""
+    return "$prefix$yuan.${fen.toString().padStart(2, '0')}"
+}
