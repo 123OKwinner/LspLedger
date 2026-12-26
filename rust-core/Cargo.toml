@@ -1,0 +1,16 @@
+[package]
+name = "lspledger_core"
+version = "0.1.0"
+edition = "2021"
+description = "Rust core engine for LspLedger (rule matching, deduplication, bill import/export)"
+
+[lib]
+name = "lspledger_core"
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+# Future dependencies when Rust toolchain is installed:
+# jni = "0.21"
+# regex = "1"
+# serde = { version = "1", features = ["derive"] }
+# serde_json = "1"
