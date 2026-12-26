@@ -27,7 +27,10 @@ data class RuleMatchResult(
 class LocalKotlinRuleEngine : RuleEngine {
     override val backendName: String = "Local Kotlin + Custom Rules (Rust Ready)"
 
-    private val amountRegex = Regex("(?:¥|￥|RMB|人民币)?\\s*(\\d{1,7}(?:\\.\\d{1,2})?)\\s*元?")
+    // Strict currency patterns: never match bare numbers inside usernames (e.g. "123RAD") or timestamps (e.g. "22:39")
+    private val currencyPrefixRegex = Regex("(?:¥|￥|RMB|人民币)\\s*(\\d{1,7}(?:\\.\\d{1,2})?)(?![A-Za-z0-9])", RegexOption.IGNORE_CASE)
+    private val currencySuffixRegex = Regex("(?<![A-Za-z0-9.:])(\\d{1,7}(?:\\.\\d{1,2})?)\\s*(?:元|块)")
+    private val billVerbAmountRegex = Regex("(?:支付|付款|收款|扣款|消费|转账|金额|实付|到账|退款|发出)[：:\\s]*(\\d{1,7}(?:\\.\\d{1,2})?)(?![A-Za-z0-9:])")
 
     override fun evaluateRawBill(
         source: String,
@@ -62,9 +65,16 @@ class LocalKotlinRuleEngine : RuleEngine {
             }
         }
 
-        // 2. Fallback to built-in rules
-        val isIncome = lower.contains("收款") || lower.contains("收入") ||
-            lower.contains("到账") || lower.contains("退款") || lower.contains("红包")
+        // 2. Determine EXPENSE vs INCOME carefully (explicit expense verbs take precedence over generic "红包")
+        val hasExplicitExpense = lower.contains("支付") || lower.contains("付款") ||
+            lower.contains("扣款") || lower.contains("消费") || lower.contains("发红包") ||
+            lower.contains("发出红包") || lower.contains("转出") || lower.contains("已向")
+        val hasExplicitIncome = lower.contains("已收款") || lower.contains("收款到账") ||
+            lower.contains("收到红包") || lower.contains("收入") || lower.contains("到账") ||
+            lower.contains("退款") || lower.contains("工资") || lower.contains("薪资") ||
+            (lower.contains("收款") && !lower.contains("请收款"))
+
+        val isIncome = hasExplicitIncome && !hasExplicitExpense
         val recordType = if (isIncome) RecordType.INCOME else RecordType.EXPENSE
 
         val (matched, category, ruleName, confidence) = when {
@@ -105,7 +115,12 @@ class LocalKotlinRuleEngine : RuleEngine {
     }
 
     private fun extractAmountCents(text: String): Long? {
-        val match = amountRegex.find(text) ?: return null
+        // Ignore the sender/title prefix before " | " when extracting amounts so contact names like "123RAD" are never matched
+        val searchArea = text.substringAfter(" | ", text)
+        val match = currencyPrefixRegex.find(searchArea)
+            ?: currencySuffixRegex.find(searchArea)
+            ?: billVerbAmountRegex.find(searchArea)
+            ?: return null
         val yuan = match.groupValues.getOrNull(1)?.toDoubleOrNull() ?: return null
         if (yuan <= 0.0) return null
         return (yuan * 100.0).roundToLong()

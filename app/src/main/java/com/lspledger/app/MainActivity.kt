@@ -111,6 +111,7 @@ private fun LspLedgerRootScreen() {
     val tabs = remember { listOf("账单", "统计", "规则 AI", "设置") }
     var selectedTab by remember { mutableIntStateOf(0) }
     var showAddSheet by remember { mutableStateOf(false) }
+    var editingItem by remember { mutableStateOf<TransactionItem?>(null) }
     var showCategoryManager by remember { mutableStateOf(false) }
 
     val monthBounds = remember {
@@ -246,6 +247,7 @@ private fun LspLedgerRootScreen() {
                             items(transactions, key = { it.id }) { item ->
                                 TransactionRowCard(
                                     item = item,
+                                    onEdit = { editingItem = item },
                                     onDelete = {
                                         scope.launch { repository.deleteTransaction(item.id) }
                                     }
@@ -369,20 +371,40 @@ private fun LspLedgerRootScreen() {
             }
         }
 
-        if (showAddSheet) {
+        if (showAddSheet || editingItem != null) {
+            val targetEdit = editingItem
             AddRecordOverlay(
                 categories = categories,
-                onDismiss = { showAddSheet = false },
+                initialItem = targetEdit,
+                onDismiss = {
+                    showAddSheet = false
+                    editingItem = null
+                },
                 onSave = { type, amountCents, categoryId, tags, note ->
                     scope.launch {
-                        repository.addTransaction(
-                            type = type,
-                            amountCents = amountCents,
-                            categoryId = categoryId,
-                            tags = tags,
-                            note = note
-                        )
+                        if (targetEdit == null) {
+                            repository.addTransaction(
+                                type = type,
+                                amountCents = amountCents,
+                                categoryId = categoryId,
+                                tags = tags,
+                                note = note
+                            )
+                        } else {
+                            val newCatName = categories.firstOrNull { it.id == categoryId }?.name
+                            repository.updateTransaction(
+                                id = targetEdit.id,
+                                type = type,
+                                amountCents = amountCents,
+                                categoryId = categoryId,
+                                tags = tags,
+                                note = note,
+                                oldCategoryName = targetEdit.categoryName,
+                                newCategoryName = newCatName
+                            )
+                        }
                         showAddSheet = false
+                        editingItem = null
                     }
                 }
             )
@@ -406,6 +428,7 @@ private fun LspLedgerRootScreen() {
 @Composable
 private fun TransactionRowCard(
     item: TransactionItem,
+    onEdit: () -> Unit,
     onDelete: () -> Unit
 ) {
     val dotColor = parseHexColor(item.categoryColorHex)
@@ -416,6 +439,7 @@ private fun TransactionRowCard(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
+                .clickable(onClick = onEdit)
                 .padding(horizontal = 14.dp, vertical = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween

@@ -205,6 +205,37 @@ class LedgerRepository(context: Context) {
         _transactions.value = queryTransactions()
     }
 
+    suspend fun updateTransaction(
+        id: Long,
+        type: RecordType,
+        amountCents: Long,
+        categoryId: Long,
+        tags: List<String>,
+        note: String,
+        oldCategoryName: String? = null,
+        newCategoryName: String? = null
+    ) = withContext(Dispatchers.IO) {
+        val db = dbHelper.writableDatabase
+        val values = ContentValues().apply {
+            put("type", type.dbValue)
+            put("amount_cents", amountCents)
+            put("category_id", categoryId)
+            put("tags", tags.map { it.trim() }.filter { it.isNotEmpty() }.distinct().joinToString(","))
+            put("note", note.trim())
+        }
+        db.update("transactions", values, "id = ?", arrayOf(id.toString()))
+        if (!oldCategoryName.isNullOrBlank() && !newCategoryName.isNullOrBlank() && oldCategoryName != newCategoryName) {
+            recordCorrectionSync(
+                transactionId = id,
+                rawText = note.trim(),
+                oldCategory = oldCategoryName,
+                newCategory = newCategoryName
+            )
+        }
+        _transactions.value = queryTransactions()
+        _correctionLogs.value = queryCorrectionLogs()
+    }
+
     suspend fun addCategory(
         name: String,
         type: RecordType,

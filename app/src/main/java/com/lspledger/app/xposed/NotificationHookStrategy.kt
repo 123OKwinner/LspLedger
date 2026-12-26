@@ -72,11 +72,13 @@ class NotificationHookStrategy(
         val text = extras.getCharSequence(Notification.EXTRA_TEXT)?.toString()?.trim().orEmpty()
         val bigText = extras.getCharSequence(Notification.EXTRA_BIG_TEXT)?.toString()?.trim().orEmpty()
 
-        val combined = listOf(title, bigText.ifEmpty { text })
+        val body = bigText.ifEmpty { text }
+        val combined = listOf(title, body)
             .filter { it.isNotEmpty() }
             .joinToString(" | ")
 
-        if (combined.isEmpty() || !looksLikeBillEvent(combined)) return
+        // Check body (not contact title) for both bill keywords and an explicit currency amount
+        if (body.isEmpty() || !looksLikeBillEvent(body)) return
 
         val sanitized = sanitizeSensitiveDigits(combined)
         val appContext = resolveCurrentApplication() ?: return
@@ -112,10 +114,10 @@ class NotificationHookStrategy(
         }
     }
 
-    private fun looksLikeBillEvent(text: String): Boolean {
-        val hasKeyword = BILL_KEYWORDS.any { text.contains(it, ignoreCase = true) }
-        val hasAmount = AMOUNT_PATTERN.containsMatchIn(text)
-        return hasKeyword && hasAmount
+    private fun looksLikeBillEvent(body: String): Boolean {
+        val hasKeyword = BILL_KEYWORDS.any { body.contains(it, ignoreCase = true) }
+        val hasCurrencyAmount = STRICT_AMOUNT_PATTERN.containsMatchIn(body)
+        return hasKeyword && hasCurrencyAmount
     }
 
     private fun sanitizeSensitiveDigits(text: String): String {
@@ -132,7 +134,10 @@ class NotificationHookStrategy(
         val BILL_KEYWORDS = listOf(
             "支付", "消费", "付款", "收款", "到账", "转账", "扣款", "退款", "账单", "红包", "余额", "交易"
         )
-        val AMOUNT_PATTERN = Regex("\\d+(?:\\.\\d{1,2})?")
+        val STRICT_AMOUNT_PATTERN = Regex(
+            "(?:(?:¥|￥|RMB|人民币)\\s*\\d+(?:\\.\\d{1,2})?|(?<![A-Za-z0-9.:])\\d+(?:\\.\\d{1,2})?\\s*(?:元|块)|(?:支付|付款|收款|扣款|消费|转账|金额|实付|到账|退款)[：:\\s]*\\d+(?:\\.\\d{1,2})?)",
+            RegexOption.IGNORE_CASE
+        )
         val LONG_DIGITS_PATTERN = Regex("\\d{8,}")
     }
 }

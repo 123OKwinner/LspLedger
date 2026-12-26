@@ -40,6 +40,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.lspledger.app.data.CategoryEntity
 import com.lspledger.app.data.RecordType
+import com.lspledger.app.data.TransactionItem
+import com.lspledger.app.data.formatCents
 import top.yukonga.miuix.kmp.basic.Button
 import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.Text
@@ -51,20 +53,31 @@ import kotlin.math.roundToLong
 @Composable
 fun AddRecordOverlay(
     categories: List<CategoryEntity>,
+    initialItem: TransactionItem? = null,
     onDismiss: () -> Unit,
     onSave: (type: RecordType, amountCents: Long, categoryId: Long, tags: List<String>, note: String) -> Unit
 ) {
-    var typeIndex by remember { mutableIntStateOf(0) }
+    var typeIndex by remember(initialItem) {
+        mutableIntStateOf(if (initialItem?.type == RecordType.INCOME) 1 else 0)
+    }
     val currentType = if (typeIndex == 0) RecordType.EXPENSE else RecordType.INCOME
     val filteredCategories = remember(categories, currentType) {
         categories.filter { it.type == currentType }
     }
-    var selectedCategoryId by remember(currentType, filteredCategories) {
-        mutableLongStateOf(filteredCategories.firstOrNull()?.id ?: 0L)
+    var selectedCategoryId by remember(currentType, filteredCategories, initialItem) {
+        val initialMatch = initialItem?.takeIf { it.type == currentType }?.categoryId
+        val validInitial = filteredCategories.firstOrNull { it.id == initialMatch }?.id
+        mutableLongStateOf(validInitial ?: filteredCategories.firstOrNull()?.id ?: 0L)
     }
-    var amountText by remember { mutableStateOf("") }
-    var noteText by remember { mutableStateOf("") }
-    var tagsText by remember { mutableStateOf("") }
+    var amountText by remember(initialItem) {
+        mutableStateOf(if (initialItem != null) formatCents(initialItem.amountCents) else "")
+    }
+    var noteText by remember(initialItem) {
+        mutableStateOf(initialItem?.note ?: "")
+    }
+    var tagsText by remember(initialItem) {
+        mutableStateOf(initialItem?.tags?.joinToString(", ") ?: "")
+    }
     var errorMsg by remember { mutableStateOf<String?>(null) }
 
     val quickTags = remember { listOf("日常", "加班", "聚餐", "网购", "报销") }
@@ -97,7 +110,7 @@ fun AddRecordOverlay(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        text = "记一笔",
+                        text = if (initialItem == null) "记一笔" else "编辑账单",
                         fontSize = 18.sp,
                         fontWeight = FontWeight.Bold
                     )

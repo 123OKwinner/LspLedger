@@ -8,10 +8,12 @@ import android.graphics.PixelFormat
 import android.graphics.drawable.GradientDrawable
 import android.os.IBinder
 import android.provider.Settings
+import android.text.InputType
 import android.util.TypedValue
 import android.view.Gravity
 import android.view.View
 import android.view.WindowManager
+import android.widget.EditText
 import android.widget.HorizontalScrollView
 import android.widget.LinearLayout
 import android.widget.TextView
@@ -20,10 +22,11 @@ import com.lspledger.app.data.CategoryEntity
 import com.lspledger.app.data.LedgerRepository
 import com.lspledger.app.data.RecordType
 import com.lspledger.app.data.formatCents
+import kotlin.math.roundToLong
 
 /**
- * HyperOS-styled lightweight floating overlay card for quick bill confirmation.
- * Triggered when a captured Hook bill has low confidence or silent mode is disabled.
+ * HyperOS-styled bottom floating confirmation card.
+ * Allows editing the recognized amount, toggling Expense/Income, and switching category before saving.
  */
 class FloatingConfirmService : Service() {
 
@@ -58,16 +61,16 @@ class FloatingConfirmService : Service() {
         source: String,
         rawText: String,
         amountCents: Long,
-        type: RecordType,
+        initialType: RecordType,
         suggestedCategory: String
     ) {
         val wm = getSystemService(Context.WINDOW_SERVICE) as WindowManager
         windowManager = wm
 
         val repo = LedgerRepository(this)
-        val categories = repo.queryCategoriesSync().filter { it.type == type }
-        var selectedCategory: CategoryEntity? =
-            categories.firstOrNull { it.name == suggestedCategory } ?: categories.firstOrNull()
+        val allCategories = repo.queryCategoriesSync()
+        var currentType = initialType
+        var selectedCategory: CategoryEntity? = null
 
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -80,7 +83,7 @@ class FloatingConfirmService : Service() {
             elevation = dp(10).toFloat()
         }
 
-        // Header row: source + amount
+        // Header row: source + type toggle pill + editable amount
         val header = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
@@ -93,24 +96,37 @@ class FloatingConfirmService : Service() {
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
         }
 
-        val amountPrefix = if (type == RecordType.EXPENSE) "-" else "+"
-        val amountView = TextView(this).apply {
-            text = "$amountPrefix¥${formatCents(amountCents)}"
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 20f)
-            setTextColor(
-                if (type == RecordType.EXPENSE) Color.parseColor("#E53935")
-                else Color.parseColor("#00A86B")
-            )
+        val typeToggleBtn = TextView(this).apply {
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+            setPadding(dp(10), dp(4), dp(10), dp(4))
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { rightMargin = dp(8) }
+        }
+
+        val amountInput = EditText(this).apply {
+            setText(formatCents(amountCents))
+            inputType = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 18f)
             paint.isFakeBoldText = true
+            gravity = Gravity.END
+            minWidth = dp(84)
+            setPadding(dp(8), dp(4), dp(8), dp(4))
+            background = GradientDrawable().apply {
+                setColor(Color.parseColor("#F4F6F9"))
+                cornerRadius = dp(10).toFloat()
+            }
         }
 
         header.addView(titleView)
-        header.addView(amountView)
+        header.addView(typeToggleBtn)
+        header.addView(amountInput)
         root.addView(header)
 
         // Raw summary text
         val summaryView = TextView(this).apply {
-            text = rawText.take(60)
+            text = rawText.take(64)
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
             setTextColor(Color.parseColor("#222222"))
             setPadding(0, dp(6), 0, dp(10))
@@ -125,39 +141,54 @@ class FloatingConfirmService : Service() {
         val chipRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
         }
-        val chipViews = mutableListOf<Pair<CategoryEntity, TextView>>()
-
-        fun refreshChips() {
-            chipViews.forEach { (cat, tv) ->
-                val isSelected = cat.id == selectedCategory?.id
-                tv.background = GradientDrawable().apply {
-                    setColor(if (isSelected) Color.parseColor("#0D84FF") else Color.parseColor("#F0F2F5"))
-                    cornerRadius = dp(12).toFloat()
-                }
-                tv.setTextColor(if (isSelected) Color.WHITE else Color.parseColor("#333333"))
-            }
-        }
-
-        categories.forEach { cat ->
-            val tv = TextView(this).apply {
-                text = cat.name
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
-                setPadding(dp(12), dp(6), dp(12), dp(6))
-                layoutParams = LinearLayout.LayoutParams(
-                    LinearLayout.LayoutParams.WRAP_CONTENT,
-                    LinearLayout.LayoutParams.WRAP_CONTENT
-                ).apply { rightMargin = dp(8) }
-                setOnClickListener {
-                    selectedCategory = cat
-                    refreshChips()
-                }
-            }
-            chipViews.add(cat to tv)
-            chipRow.addView(tv)
-        }
-        refreshChips()
         chipScroll.addView(chipRow)
         root.addView(chipScroll)
+
+        fun rebuildChipsAndTypeUi() {
+            val isExpense = currentType == RecordType.EXPENSE
+            typeToggleBtn.text = if (isExpense) "支出 ⇄" else "收入 ⇄"
+            typeToggleBtn.setTextColor(if (isExpense) Color.parseColor("#E53935") else Color.parseColor("#00A86B"))
+            typeToggleBtn.background = GradientDrawable().apply {
+                setColor(if (isExpense) Color.parseColor("#18E53935") else Color.parseColor("#1800A86B"))
+                cornerRadius = dp(10).toFloat()
+            }
+            amountInput.setTextColor(if (isExpense) Color.parseColor("#E53935") else Color.parseColor("#00A86B"))
+
+            val filtered = allCategories.filter { it.type == currentType }
+            if (selectedCategory == null || selectedCategory?.type != currentType) {
+                selectedCategory = filtered.firstOrNull { it.name == suggestedCategory } ?: filtered.firstOrNull()
+            }
+
+            chipRow.removeAllViews()
+            filtered.forEach { cat ->
+                val isSelected = cat.id == selectedCategory?.id
+                val tv = TextView(this).apply {
+                    text = cat.name
+                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+                    setPadding(dp(12), dp(6), dp(12), dp(6))
+                    layoutParams = LinearLayout.LayoutParams(
+                        LinearLayout.LayoutParams.WRAP_CONTENT,
+                        LinearLayout.LayoutParams.WRAP_CONTENT
+                    ).apply { rightMargin = dp(8) }
+                    background = GradientDrawable().apply {
+                        setColor(if (isSelected) Color.parseColor("#0D84FF") else Color.parseColor("#F0F2F5"))
+                        cornerRadius = dp(12).toFloat()
+                    }
+                    setTextColor(if (isSelected) Color.WHITE else Color.parseColor("#333333"))
+                    setOnClickListener {
+                        selectedCategory = cat
+                        rebuildChipsAndTypeUi()
+                    }
+                }
+                chipRow.addView(tv)
+            }
+        }
+
+        typeToggleBtn.setOnClickListener {
+            currentType = if (currentType == RecordType.EXPENSE) RecordType.INCOME else RecordType.EXPENSE
+            rebuildChipsAndTypeUi()
+        }
+        rebuildChipsAndTypeUi()
 
         // Action buttons
         val actions = LinearLayout(this).apply {
@@ -188,18 +219,24 @@ class FloatingConfirmService : Service() {
                 cornerRadius = dp(12).toFloat()
             }
             setOnClickListener {
+                val editedYuan = amountInput.text?.toString()?.trim()?.toDoubleOrNull()
+                if (editedYuan == null || editedYuan <= 0.0) {
+                    Toast.makeText(this@FloatingConfirmService, "请输入大于 0 的金额", Toast.LENGTH_SHORT).show()
+                    return@setOnClickListener
+                }
+                val finalCents = (editedYuan * 100.0).roundToLong()
                 val cat = selectedCategory
                 val chosenName = cat?.name ?: suggestedCategory
-                val catId = cat?.id ?: repo.findCategoryIdByNameSync(suggestedCategory, type)
+                val catId = cat?.id ?: repo.findCategoryIdByNameSync(suggestedCategory, currentType)
                 val txId = repo.addTransactionSync(
-                    type = type,
-                    amountCents = amountCents,
+                    type = currentType,
+                    amountCents = finalCents,
                     categoryId = catId,
                     tags = listOf(formatSourceLabel(source)),
                     note = rawText.take(48),
                     source = source
                 )
-                if (chosenName != suggestedCategory) {
+                if (chosenName != suggestedCategory || currentType != initialType) {
                     repo.recordCorrectionSync(
                         transactionId = txId,
                         rawText = rawText,
@@ -207,9 +244,10 @@ class FloatingConfirmService : Service() {
                         newCategory = chosenName
                     )
                 }
+                val prefix = if (currentType == RecordType.EXPENSE) "-" else "+"
                 Toast.makeText(
                     this@FloatingConfirmService,
-                    "已入账：$chosenName $amountPrefix¥${formatCents(amountCents)}",
+                    "已入账：$chosenName $prefix¥${formatCents(finalCents)}",
                     Toast.LENGTH_SHORT
                 ).show()
                 removeCurrentOverlay()
@@ -225,12 +263,13 @@ class FloatingConfirmService : Service() {
             WindowManager.LayoutParams.MATCH_PARENT,
             WindowManager.LayoutParams.WRAP_CONTENT,
             WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
-            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+            WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
             PixelFormat.TRANSLUCENT
         ).apply {
             gravity = Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
             y = dp(32)
             horizontalMargin = 0.04f
+            softInputMode = WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE
         }
 
         try {
