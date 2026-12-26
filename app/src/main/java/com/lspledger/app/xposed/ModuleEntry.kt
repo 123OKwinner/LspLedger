@@ -47,6 +47,10 @@ class ModuleEntry : XposedModule() {
             when (pkg) {
                 PKG_WECHAT -> {
                     val wcdbOk = WeChatDatabaseHookStrategy(this, param.classLoader).install()
+                    val apkPath = param.applicationInfo.sourceDir
+                    if (!apkPath.isNullOrBlank()) {
+                        WeChatNetSceneHookStrategy(this, param.classLoader, apkPath).installAsync()
+                    }
                     NotificationHookStrategy(this, sourceTag).install()
                     log(Log.INFO, TAG, "event=wechat_hooks_ready wcdb=$wcdbOk")
                 }

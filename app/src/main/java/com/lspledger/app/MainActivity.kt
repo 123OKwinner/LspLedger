@@ -12,12 +12,12 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -25,6 +25,13 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.DonutLarge
+import androidx.compose.material.icons.rounded.ReceiptLong
+import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -38,6 +45,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -49,26 +57,31 @@ import com.lspledger.app.data.RecordType
 import com.lspledger.app.data.TransactionItem
 import com.lspledger.app.data.formatCents
 import com.lspledger.app.engine.LocalKotlinRuleEngine
-import com.lspledger.app.ipc.BillIngestProvider
 import com.lspledger.app.ui.AddRecordOverlay
 import com.lspledger.app.ui.CategoryManagerOverlay
 import com.lspledger.app.ui.DataSyncSection
+import com.lspledger.app.ui.LspLedgerTheme
 import com.lspledger.app.ui.RulesAiSection
 import com.lspledger.app.ui.StatsSection
 import com.lspledger.app.ui.formatTimeShort
 import com.lspledger.app.ui.parseHexColor
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 import top.yukonga.miuix.kmp.basic.BasicComponent
-import top.yukonga.miuix.kmp.basic.Button
 import top.yukonga.miuix.kmp.basic.Card
+import top.yukonga.miuix.kmp.basic.FloatingActionButton
+import top.yukonga.miuix.kmp.basic.HorizontalDivider
+import top.yukonga.miuix.kmp.basic.Icon
+import top.yukonga.miuix.kmp.basic.MiuixScrollBehavior
+import top.yukonga.miuix.kmp.basic.NavigationBar
+import top.yukonga.miuix.kmp.basic.NavigationItem
 import top.yukonga.miuix.kmp.basic.Scaffold
 import top.yukonga.miuix.kmp.basic.SmallTitle
 import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.basic.TextField
 import top.yukonga.miuix.kmp.basic.TopAppBar
+import top.yukonga.miuix.kmp.extra.SuperArrow
+import top.yukonga.miuix.kmp.extra.SuperSwitch
 import top.yukonga.miuix.kmp.theme.MiuixTheme
+import top.yukonga.miuix.kmp.utils.overScrollVertical
 import java.util.Calendar
 
 class MainActivity : ComponentActivity() {
@@ -76,7 +89,7 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         setContent {
-            MiuixTheme {
+            LspLedgerTheme {
                 LspLedgerRootScreen()
             }
         }
@@ -108,21 +121,29 @@ private fun LspLedgerRootScreen() {
         }
     }
 
-    val tabs = remember { listOf("账单", "统计", "规则 AI", "设置") }
+    val navItems = remember {
+        listOf(
+            NavigationItem("账单", Icons.Rounded.ReceiptLong),
+            NavigationItem("统计", Icons.Rounded.DonutLarge),
+            NavigationItem("规则 AI", Icons.Rounded.AutoAwesome),
+            NavigationItem("设置", Icons.Rounded.Settings)
+        )
+    }
+
     var selectedTab by remember { mutableIntStateOf(0) }
     var showAddSheet by remember { mutableStateOf(false) }
     var editingItem by remember { mutableStateOf<TransactionItem?>(null) }
     var showCategoryManager by remember { mutableStateOf(false) }
+    val scrollBehavior = MiuixScrollBehavior()
 
     val monthBounds = remember {
-        val cal = Calendar.getInstance().apply {
+        Calendar.getInstance().apply {
             set(Calendar.DAY_OF_MONTH, 1)
             set(Calendar.HOUR_OF_DAY, 0)
             set(Calendar.MINUTE, 0)
             set(Calendar.SECOND, 0)
             set(Calendar.MILLISECOND, 0)
-        }
-        cal.timeInMillis
+        }.timeInMillis
     }
 
     val monthTransactions = remember(transactions) {
@@ -134,7 +155,6 @@ private fun LspLedgerRootScreen() {
     val monthIncomeCents = remember(monthTransactions) {
         monthTransactions.filter { it.type == RecordType.INCOME }.sumOf { it.amountCents }
     }
-
     val expenseStats = remember(transactions) {
         repository.computeCategoryStats(transactions, RecordType.EXPENSE)
     }
@@ -150,96 +170,91 @@ private fun LspLedgerRootScreen() {
             topBar = {
                 TopAppBar(
                     title = when (selectedTab) {
-                        0 -> "LspLedger"
-                        1 -> "收支统计"
+                        0 -> "账单"
+                        1 -> "统计"
                         2 -> "规则与 AI"
                         else -> "设置"
-                    }
+                    },
+                    scrollBehavior = scrollBehavior
                 )
             },
             bottomBar = {
-                MiuixSimpleBottomBar(
-                    tabs = tabs,
-                    selectedIndex = selectedTab,
-                    onSelect = { selectedTab = it }
-                )
+                NavigationBar {
+                    navItems.forEachIndexed { index, item ->
+                        val selected = selectedTab == index
+                        val tint = if (selected) {
+                            MiuixTheme.colorScheme.primary
+                        } else {
+                            MiuixTheme.colorScheme.onSurfaceVariantSummary
+                        }
+                        Column(
+                            modifier = Modifier
+                                .weight(1f)
+                                .clickable { selectedTab = index }
+                                .padding(vertical = 8.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(3.dp)
+                        ) {
+                            Icon(
+                                imageVector = item.icon,
+                                contentDescription = item.label,
+                                tint = tint,
+                                modifier = Modifier.size(22.dp)
+                            )
+                            Text(
+                                text = item.label,
+                                fontSize = 11.sp,
+                                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                                color = tint
+                            )
+                        }
+                    }
+                }
+            },
+            floatingActionButton = {
+                if (selectedTab == 0) {
+                    FloatingActionButton(onClick = { showAddSheet = true }) {
+                        Icon(
+                            imageVector = Icons.Rounded.Add,
+                            contentDescription = "记一笔",
+                            tint = Color.White
+                        )
+                    }
+                }
             }
         ) { innerPadding ->
             LazyColumn(
                 modifier = Modifier
                     .fillMaxSize()
-                    .padding(innerPadding)
-                    .padding(horizontal = 12.dp),
+                    .overScrollVertical()
+                    .nestedScroll(scrollBehavior.nestedScrollConnection),
+                contentPadding = PaddingValues(
+                    top = innerPadding.calculateTopPadding() + 8.dp,
+                    bottom = innerPadding.calculateBottomPadding() + 84.dp,
+                    start = 12.dp,
+                    end = 12.dp
+                ),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                item { Spacer(modifier = Modifier.height(4.dp)) }
-
                 when (selectedTab) {
                     0 -> {
                         item {
-                            Card(modifier = Modifier.fillMaxWidth()) {
-                                Column(modifier = Modifier.padding(16.dp)) {
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.SpaceBetween,
-                                        verticalAlignment = Alignment.CenterVertically
-                                    ) {
-                                        Text(
-                                            text = "本月支出",
-                                            fontSize = 13.sp,
-                                            color = MiuixTheme.colorScheme.onSurfaceVariantSummary
-                                        )
-                                        Text(
-                                            text = if (xposedStatus.active) "LSPosed 已激活" else "LSPosed 未激活",
-                                            fontSize = 12.sp,
-                                            color = MiuixTheme.colorScheme.primary
-                                        )
-                                    }
-                                    Spacer(modifier = Modifier.height(4.dp))
-                                    Text(
-                                        text = "¥ ${formatCents(monthExpenseCents)}",
-                                        fontSize = 30.sp,
-                                        fontWeight = FontWeight.Bold
-                                    )
-                                    Spacer(modifier = Modifier.height(8.dp))
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.SpaceBetween
-                                    ) {
-                                        Text(
-                                            text = "本月收入 ¥ ${formatCents(monthIncomeCents)}",
-                                            fontSize = 13.sp,
-                                            color = MiuixTheme.colorScheme.onSurfaceVariantSummary
-                                        )
-                                        Text(
-                                            text = "结余 ¥ ${formatCents(monthIncomeCents - monthExpenseCents)}",
-                                            fontSize = 13.sp,
-                                            color = MiuixTheme.colorScheme.onSurfaceVariantSummary
-                                        )
-                                    }
-                                    Spacer(modifier = Modifier.height(14.dp))
-                                    Button(
-                                        onClick = { showAddSheet = true },
-                                        modifier = Modifier.fillMaxWidth()
-                                    ) {
-                                        Text(
-                                            text = "+ 记一笔",
-                                            fontSize = 15.sp,
-                                            fontWeight = FontWeight.SemiBold
-                                        )
-                                    }
-                                }
-                            }
+                            HeroSummaryCard(
+                                monthExpenseCents = monthExpenseCents,
+                                monthIncomeCents = monthIncomeCents,
+                                xposedActive = xposedStatus.active,
+                                txCount = monthTransactions.size
+                            )
                         }
 
-                        item { SmallTitle(text = "账单明细 (${transactions.size})") }
+                        item { SmallTitle(text = "最近账单 (${transactions.size})") }
 
                         if (transactions.isEmpty()) {
                             item {
                                 Card(modifier = Modifier.fillMaxWidth()) {
                                     BasicComponent(
                                         title = "还没有账单记录",
-                                        summary = "点击上方「+ 记一笔」手动记账，或到「规则 AI」页测试自动入账链路"
+                                        summary = "点击右下角「+」手动记一笔，或在微信/支付宝完成交易后自动入账"
                                     )
                                 }
                             }
@@ -295,43 +310,33 @@ private fun LspLedgerRootScreen() {
                     }
 
                     else -> {
-                        item { SmallTitle(text = "LSPosed 模块状态") }
+                        item { SmallTitle(text = "LSPosed 模块") }
                         item {
                             Card(modifier = Modifier.fillMaxWidth()) {
                                 BasicComponent(
-                                    title = "框架状态",
+                                    title = if (xposedStatus.active) "LSPosed 已激活" else "LSPosed 未激活",
                                     summary = if (xposedStatus.active) {
-                                        "${xposedStatus.frameworkName} ${xposedStatus.frameworkVersion} · API ${xposedStatus.apiVersion}"
+                                        "${xposedStatus.frameworkName} ${xposedStatus.frameworkVersion} · API ${xposedStatus.apiVersion} · 作用域 ${xposedStatus.scopeCount} 个"
                                     } else {
-                                        "未检测到激活状态（请在 LSPosed 管理器中启用模块）"
-                                    }
-                                )
-                                BasicComponent(
-                                    title = "已生效作用域",
-                                    summary = if (xposedStatus.active) {
-                                        "已勾选 ${xposedStatus.scopeCount} 个目标应用"
-                                    } else {
-                                        "默认推荐：微信、支付宝、云闪付"
+                                        "请在 LSPosed 管理器中启用模块并勾选微信 / 支付宝 / 云闪付"
                                     }
                                 )
                             }
                         }
-                        item { SmallTitle(text = "自动入账与悬浮窗") }
+
+                        item { SmallTitle(text = "自动入账与交互") }
                         item {
                             val canOverlay = Settings.canDrawOverlays(context)
                             Card(modifier = Modifier.fillMaxWidth()) {
-                                BasicComponent(
+                                SuperSwitch(
                                     title = "高置信度静默自动入账",
-                                    summary = if (silentAutoRecord) {
-                                        "已开启（置信度 ≥ 85% 自动记账，低置信度弹悬浮窗确认）· 点击切换"
-                                    } else {
-                                        "已关闭（所有捕获账单都优先弹出悬浮窗由你确认）· 点击切换"
-                                    },
-                                    onClick = { appPrefs.setSilentAutoRecord(!silentAutoRecord) }
+                                    summary = "命中置信度 ≥ 85% 时静默入账，低置信度从底部弹出确认卡片",
+                                    checked = silentAutoRecord,
+                                    onCheckedChange = { appPrefs.setSilentAutoRecord(it) }
                                 )
-                                BasicComponent(
-                                    title = "悬浮窗权限（快捷确认卡片）",
-                                    summary = if (canOverlay) "已授予，可正常弹出快捷确认卡片" else "未授予，点击前往系统设置开启",
+                                SuperArrow(
+                                    title = "悬浮窗权限",
+                                    summary = if (canOverlay) "已授予" else "未授予，点击前往开启",
                                     onClick = {
                                         val intent = Intent(
                                             Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
@@ -340,18 +345,14 @@ private fun LspLedgerRootScreen() {
                                         context.startActivity(intent)
                                     }
                                 )
-                            }
-                        }
-                        item { SmallTitle(text = "账本配置") }
-                        item {
-                            Card(modifier = Modifier.fillMaxWidth()) {
-                                BasicComponent(
+                                SuperArrow(
                                     title = "自定义分类管理",
-                                    summary = "当前共 ${categories.size} 个分类，点击新增或管理",
+                                    summary = "共 ${categories.size} 个分类",
                                     onClick = { showCategoryManager = true }
                                 )
                             }
                         }
+
                         item {
                             DataSyncSection(
                                 repository = repository,
@@ -366,8 +367,6 @@ private fun LspLedgerRootScreen() {
                         }
                     }
                 }
-
-                item { Spacer(modifier = Modifier.height(16.dp)) }
             }
         }
 
@@ -426,21 +425,112 @@ private fun LspLedgerRootScreen() {
 }
 
 @Composable
+private fun HeroSummaryCard(
+    monthExpenseCents: Long,
+    monthIncomeCents: Long,
+    xposedActive: Boolean,
+    txCount: Int
+) {
+    val statusColor = if (xposedActive) Color(0xFF00A86B) else Color(0xFFFF9F43)
+    Card(modifier = Modifier.fillMaxWidth()) {
+        Column(modifier = Modifier.padding(20.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "本月支出 · $txCount 笔",
+                    fontSize = 13.sp,
+                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary
+                )
+                Row(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(999.dp))
+                        .background(statusColor.copy(alpha = 0.14f))
+                        .padding(horizontal = 10.dp, vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(5.dp)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(6.dp)
+                            .clip(CircleShape)
+                            .background(statusColor)
+                    )
+                    Text(
+                        text = if (xposedActive) "LSPosed 运行中" else "模块未激活",
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Medium,
+                        color = statusColor
+                    )
+                }
+            }
+
+            Spacer(modifier = Modifier.height(8.dp))
+            Text(
+                text = "¥ ${formatCents(monthExpenseCents)}",
+                fontSize = 34.sp,
+                fontWeight = FontWeight.Bold
+            )
+
+            Spacer(modifier = Modifier.height(16.dp))
+            HorizontalDivider()
+            Spacer(modifier = Modifier.height(12.dp))
+
+            Row(modifier = Modifier.fillMaxWidth()) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "本月收入",
+                        fontSize = 12.sp,
+                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary
+                    )
+                    Spacer(modifier = Modifier.height(2.dp))
+                    Text(
+                        text = "¥ ${formatCents(monthIncomeCents)}",
+                        fontSize = 16.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = Color(0xFF00A86B)
+                    )
+                }
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "本月结余",
+                        fontSize = 12.sp,
+                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary
+                    )
+                    Spacer(modifier = Modifier.height(2.dp))
+                    Text(
+                        text = "¥ ${formatCents(monthIncomeCents - monthExpenseCents)}",
+                        fontSize = 16.sp,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
 private fun TransactionRowCard(
     item: TransactionItem,
     onEdit: () -> Unit,
     onDelete: () -> Unit
 ) {
-    val dotColor = parseHexColor(item.categoryColorHex)
+    val badgeColor = parseHexColor(item.categoryColorHex)
     val amountPrefix = if (item.type == RecordType.EXPENSE) "-" else "+"
-    val amountColor = if (item.type == RecordType.EXPENSE) Color(0xFFE53935) else Color(0xFF00A86B)
+    val amountColor = if (item.type == RecordType.EXPENSE) {
+        MiuixTheme.colorScheme.onSurface
+    } else {
+        Color(0xFF00A86B)
+    }
 
     Card(modifier = Modifier.fillMaxWidth()) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .clickable(onClick = onEdit)
-                .padding(horizontal = 14.dp, vertical = 12.dp),
+                .padding(horizontal = 16.dp, vertical = 14.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
@@ -450,12 +540,20 @@ private fun TransactionRowCard(
             ) {
                 Box(
                     modifier = Modifier
-                        .size(10.dp)
-                        .clip(CircleShape)
-                        .background(dotColor)
-                )
+                        .size(40.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(badgeColor.copy(alpha = 0.16f)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = item.categoryName.take(1),
+                        fontSize = 16.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = badgeColor
+                    )
+                }
                 Spacer(modifier = Modifier.width(12.dp))
-                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(6.dp)
@@ -463,7 +561,7 @@ private fun TransactionRowCard(
                         Text(
                             text = item.categoryName,
                             fontSize = 15.sp,
-                            fontWeight = FontWeight.Medium
+                            fontWeight = FontWeight.SemiBold
                         )
                         item.tags.take(2).forEach { tag ->
                             Box(
@@ -490,63 +588,31 @@ private fun TransactionRowCard(
                     Text(
                         text = subtitle,
                         fontSize = 12.sp,
-                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary
+                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                        maxLines = 1
                     )
                 }
             }
 
-            Column(horizontalAlignment = Alignment.End) {
+            Spacer(modifier = Modifier.width(8.dp))
+
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
                 Text(
                     text = "$amountPrefix¥${formatCents(item.amountCents)}",
                     fontSize = 16.sp,
-                    fontWeight = FontWeight.SemiBold,
+                    fontWeight = FontWeight.Bold,
                     color = amountColor
                 )
-                Text(
-                    text = "删除",
-                    fontSize = 11.sp,
-                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                Icon(
+                    imageVector = Icons.Rounded.DeleteOutline,
+                    contentDescription = "删除",
+                    tint = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                     modifier = Modifier
+                        .size(20.dp)
                         .clickable(onClick = onDelete)
-                        .padding(top = 2.dp)
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun MiuixSimpleBottomBar(
-    tabs: List<String>,
-    selectedIndex: Int,
-    onSelect: (Int) -> Unit
-) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .background(MiuixTheme.colorScheme.surface)
-            .navigationBarsPadding()
-            .padding(vertical = 10.dp),
-        horizontalArrangement = Arrangement.SpaceEvenly,
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        tabs.forEachIndexed { index, label ->
-            val selected = index == selectedIndex
-            Column(
-                modifier = Modifier
-                    .clickable { onSelect(index) }
-                    .padding(horizontal = 16.dp, vertical = 6.dp),
-                horizontalAlignment = Alignment.CenterHorizontally
-            ) {
-                Text(
-                    text = label,
-                    fontSize = 14.sp,
-                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
-                    color = if (selected) {
-                        MiuixTheme.colorScheme.primary
-                    } else {
-                        MiuixTheme.colorScheme.onSurfaceVariantSummary
-                    }
                 )
             }
         }

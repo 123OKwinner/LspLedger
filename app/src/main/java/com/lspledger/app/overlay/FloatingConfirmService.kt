@@ -67,13 +67,22 @@ class FloatingConfirmService : Service() {
         var currentType = initialType
         var selectedCategory: CategoryEntity? = null
 
+        val isDark = (resources.configuration.uiMode and android.content.res.Configuration.UI_MODE_NIGHT_MASK) ==
+            android.content.res.Configuration.UI_MODE_NIGHT_YES
+        val cardBgColor = if (isDark) Color.parseColor("#F51E2024") else Color.parseColor("#FAFFFFFF")
+        val borderColor = if (isDark) Color.parseColor("#24FFFFFF") else Color.parseColor("#18000000")
+        val primaryTextColor = if (isDark) Color.parseColor("#F0F2F5") else Color.parseColor("#222222")
+        val secondaryTextColor = if (isDark) Color.parseColor("#9BA1A8") else Color.parseColor("#666666")
+        val inputBgColor = if (isDark) Color.parseColor("#2A2D34") else Color.parseColor("#F4F6F9")
+        val chipUnselectedBg = if (isDark) Color.parseColor("#2A2D34") else Color.parseColor("#F0F2F5")
+
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(16), dp(14), dp(16), dp(14))
             background = GradientDrawable().apply {
-                setColor(Color.parseColor("#FAFFFFFF"))
+                setColor(cardBgColor)
                 cornerRadius = dp(20).toFloat()
-                setStroke(dp(1), Color.parseColor("#18000000"))
+                setStroke(dp(1), borderColor)
             }
             elevation = dp(10).toFloat()
         }
@@ -87,7 +96,7 @@ class FloatingConfirmService : Service() {
         val titleView = TextView(this).apply {
             text = "LspLedger · ${formatSourceLabel(source)}"
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
-            setTextColor(Color.parseColor("#666666"))
+            setTextColor(secondaryTextColor)
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
         }
 
@@ -105,6 +114,7 @@ class FloatingConfirmService : Service() {
                 setText(formatCents(amountCents))
             } else {
                 hint = "输入金额"
+                setHintTextColor(secondaryTextColor)
             }
             inputType = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 18f)
@@ -113,7 +123,7 @@ class FloatingConfirmService : Service() {
             minWidth = dp(84)
             setPadding(dp(8), dp(4), dp(8), dp(4))
             background = GradientDrawable().apply {
-                setColor(Color.parseColor("#F4F6F9"))
+                setColor(inputBgColor)
                 cornerRadius = dp(10).toFloat()
             }
         }
@@ -127,7 +137,7 @@ class FloatingConfirmService : Service() {
         val summaryView = TextView(this).apply {
             text = rawText.take(64)
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
-            setTextColor(Color.parseColor("#222222"))
+            setTextColor(primaryTextColor)
             setPadding(0, dp(6), 0, dp(10))
             maxLines = 2
         }
@@ -146,12 +156,12 @@ class FloatingConfirmService : Service() {
         fun rebuildChipsAndTypeUi() {
             val isExpense = currentType == RecordType.EXPENSE
             typeToggleBtn.text = if (isExpense) "支出 ⇄" else "收入 ⇄"
-            typeToggleBtn.setTextColor(if (isExpense) Color.parseColor("#E53935") else Color.parseColor("#00A86B"))
+            typeToggleBtn.setTextColor(if (isExpense) Color.parseColor("#FF5C5C") else Color.parseColor("#00C48C"))
             typeToggleBtn.background = GradientDrawable().apply {
-                setColor(if (isExpense) Color.parseColor("#18E53935") else Color.parseColor("#1800A86B"))
+                setColor(if (isExpense) Color.parseColor("#22E53935") else Color.parseColor("#2200A86B"))
                 cornerRadius = dp(10).toFloat()
             }
-            amountInput.setTextColor(if (isExpense) Color.parseColor("#E53935") else Color.parseColor("#00A86B"))
+            amountInput.setTextColor(if (isExpense) Color.parseColor("#FF5C5C") else Color.parseColor("#00C48C"))
 
             val filtered = allCategories.filter { it.type == currentType }
             if (selectedCategory == null || selectedCategory?.type != currentType) {
@@ -170,10 +180,10 @@ class FloatingConfirmService : Service() {
                         LinearLayout.LayoutParams.WRAP_CONTENT
                     ).apply { rightMargin = dp(8) }
                     background = GradientDrawable().apply {
-                        setColor(if (isSelected) Color.parseColor("#0D84FF") else Color.parseColor("#F0F2F5"))
+                        setColor(if (isSelected) Color.parseColor("#0D84FF") else chipUnselectedBg)
                         cornerRadius = dp(12).toFloat()
                     }
-                    setTextColor(if (isSelected) Color.WHITE else Color.parseColor("#333333"))
+                    setTextColor(if (isSelected) Color.WHITE else primaryTextColor)
                     setOnClickListener {
                         selectedCategory = cat
                         rebuildChipsAndTypeUi()

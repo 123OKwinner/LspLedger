@@ -57,11 +57,13 @@ dependencies {
     implementation(libs.androidx.compose.ui.graphics)
     implementation(libs.androidx.compose.ui.tooling.preview)
     implementation(libs.androidx.compose.foundation)
+    implementation(libs.androidx.compose.material.icons)
 
     // Miuix HyperOS/MIUI style Compose UI
     implementation(libs.miuix.android)
 
-    // Modern Xposed API (libxposed API 102)
+    // Modern Xposed API (libxposed API 102) + DexKit for obfuscation-proof WeChat hooks
     compileOnly(libs.libxposed.api)
     implementation(libs.libxposed.service)
+    implementation(libs.dexkit)
 }
