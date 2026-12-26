@@ -128,9 +128,8 @@ fun StatsSection(
                 },
                 modifier = Modifier.weight(1f)
             )
-            GlassCard(
-                modifier = Modifier.weight(1.2f),
-                shape = RoundedCornerShape(14.dp)
+            Card(
+                modifier = Modifier.weight(1.2f)
             ) {
                 Row(
                     modifier = Modifier
@@ -167,7 +166,7 @@ fun StatsSection(
         }
 
         // 3. Donut chart + Category ranking with crisp vector icons
-        GlassCard(
+        Card(
             modifier = Modifier
                 .fillMaxWidth()
                 .animateContentSize(
@@ -295,7 +294,7 @@ fun StatsSection(
 
         // 5. Last 30 days (1 month) expense trend
         SmallTitle(text = "近 1 个月支出趋势（30 天）")
-        GlassCard(modifier = Modifier.fillMaxWidth()) {
+        Card(modifier = Modifier.fillMaxWidth()) {
             val values30 = daily30Stats.map { it.expenseCents }
             val sum30 = values30.sum()
             val max30 = max(values30.maxOrNull() ?: 0L, 1L)
@@ -399,7 +398,7 @@ fun WeeklyExpenseTrendCard(
     daily7Stats: List<DailyStat>,
     modifier: Modifier = Modifier
 ) {
-    GlassCard(modifier = modifier.fillMaxWidth()) {
+    Card(modifier = modifier.fillMaxWidth()) {
         val values = daily7Stats.map { it.expenseCents }
         val sum7 = values.sum()
         val maxVal = max(values.maxOrNull() ?: 0L, 1L)
