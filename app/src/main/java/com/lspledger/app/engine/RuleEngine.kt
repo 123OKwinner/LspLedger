@@ -1,5 +1,8 @@
 package com.lspledger.app.engine
 
+import com.lspledger.app.data.RecordType
+import kotlin.math.roundToLong
+
 /**
  * Rule engine abstraction.
  *
@@ -14,21 +17,86 @@ interface RuleEngine {
 
 data class RuleMatchResult(
     val matched: Boolean,
-    val category: String = "未分类",
-    val ruleName: String? = null
+    val category: String = "其他支出",
+    val ruleName: String? = null,
+    val confidence: Float = 0f,
+    val recordType: RecordType = RecordType.EXPENSE,
+    val amountCents: Long? = null,
+    val merchant: String = ""
 )
 
 class LocalKotlinRuleEngine : RuleEngine {
     override val backendName: String = "Local Kotlin (Rust Core Ready)"
 
+    private val amountRegex = Regex("(?:¥|￥|RMB|人民币)?\\s*(\\d{1,7}(?:\\.\\d{1,2})?)\\s*元?")
+
     override fun evaluateRawBill(source: String, rawText: String): RuleMatchResult {
-        val text = rawText.lowercase()
-        return when {
-            text.contains("美团") || text.contains("饿了么") || text.contains("餐饮") ->
-                RuleMatchResult(true, "餐饮", "builtin_food")
-            text.contains("滴滴") || text.contains("地铁") || text.contains("出行") ->
-                RuleMatchResult(true, "交通", "builtin_transport")
-            else -> RuleMatchResult(false)
+        val text = rawText.trim()
+        val lower = text.lowercase()
+
+        val isIncome = lower.contains("收款") || lower.contains("收入") ||
+            lower.contains("到账") || lower.contains("退款") || lower.contains("红包")
+        val recordType = if (isIncome) RecordType.INCOME else RecordType.EXPENSE
+
+        val amountCents = extractAmountCents(text)
+        val merchant = extractMerchant(text)
+
+        val (matched, category, ruleName, confidence) = when {
+            isIncome && (lower.contains("红包")) ->
+                Quad(true, "红包", "builtin_income_redpacket", 0.92f)
+            isIncome && (lower.contains("工资") || lower.contains("薪资")) ->
+                Quad(true, "工资", "builtin_income_salary", 0.95f)
+            isIncome ->
+                Quad(true, "其他收入", "builtin_income_generic", 0.72f)
+            lower.contains("美团") || lower.contains("饿了么") || lower.contains("餐饮") ||
+                lower.contains("奶茶") || lower.contains("咖啡") || lower.contains("瑞幸") ||
+                lower.contains("肯德基") || lower.contains("麦当劳") || lower.contains("星巴克") ->
+                Quad(true, "餐饮", "builtin_food", 0.93f)
+            lower.contains("滴滴") || lower.contains("高德打车") || lower.contains("地铁") ||
+                lower.contains("公交") || lower.contains("12306") || lower.contains("出行") ->
+                Quad(true, "交通", "builtin_transport", 0.92f)
+            lower.contains("淘宝") || lower.contains("京东") || lower.contains("拼多多") ||
+                lower.contains("天猫") || lower.contains("超市") || lower.contains("便利店") ->
+                Quad(true, "购物", "builtin_shopping", 0.90f)
+            lower.contains("水费") || lower.contains("电费") || lower.contains("燃气") ||
+                lower.contains("房租") || lower.contains("物业") ->
+                Quad(true, "居住", "builtin_housing", 0.92f)
+            lower.contains("医院") || lower.contains("药房") || lower.contains("挂号") ->
+                Quad(true, "医疗", "builtin_medical", 0.90f)
+            else ->
+                Quad(false, "其他支出", null, 0.35f)
         }
+
+        return RuleMatchResult(
+            matched = matched,
+            category = category,
+            ruleName = ruleName,
+            confidence = confidence,
+            recordType = recordType,
+            amountCents = amountCents,
+            merchant = merchant
+        )
     }
+
+    private fun extractAmountCents(text: String): Long? {
+        val match = amountRegex.find(text) ?: return null
+        val yuan = match.groupValues.getOrNull(1)?.toDoubleOrNull() ?: return null
+        if (yuan <= 0.0) return null
+        return (yuan * 100.0).roundToLong()
+    }
+
+    private fun extractMerchant(text: String): String {
+        val cleaned = text
+            .replace(Regex("[\r\n]+"), " ")
+            .replace(Regex("\\s+"), " ")
+            .trim()
+        return if (cleaned.length > 36) cleaned.take(36) + "…" else cleaned
+    }
+
+    private data class Quad(
+        val matched: Boolean,
+        val category: String,
+        val ruleName: String?,
+        val confidence: Float
+    )
 }

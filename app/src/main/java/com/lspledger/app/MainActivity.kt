@@ -1,6 +1,9 @@
 package com.lspledger.app
 
+import android.content.Intent
+import android.net.Uri
 import android.os.Bundle
+import android.provider.Settings
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -39,17 +42,22 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.lspledger.app.data.AppPreferences
+import com.lspledger.app.data.LedgerEventBus
 import com.lspledger.app.data.LedgerRepository
 import com.lspledger.app.data.RecordType
 import com.lspledger.app.data.TransactionItem
 import com.lspledger.app.data.formatCents
 import com.lspledger.app.engine.LocalKotlinRuleEngine
+import com.lspledger.app.ipc.BillIngestProvider
 import com.lspledger.app.ui.AddRecordOverlay
 import com.lspledger.app.ui.CategoryManagerOverlay
 import com.lspledger.app.ui.StatsSection
 import com.lspledger.app.ui.formatTimeShort
 import com.lspledger.app.ui.parseHexColor
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import top.yukonga.miuix.kmp.basic.BasicComponent
 import top.yukonga.miuix.kmp.basic.Button
 import top.yukonga.miuix.kmp.basic.Card
@@ -77,15 +85,21 @@ class MainActivity : ComponentActivity() {
 private fun LspLedgerRootScreen() {
     val context = LocalContext.current
     val repository = remember { LedgerRepository(context) }
+    val appPrefs = remember { AppPreferences(context) }
     val scope = rememberCoroutineScope()
 
     val categories by repository.categories.collectAsState()
     val transactions by repository.transactions.collectAsState()
+    val rawEvents by repository.rawEvents.collectAsState()
+    val silentAutoRecord by appPrefs.silentAutoRecord.collectAsState()
     val xposedStatus by LspLedgerApp.xposedStatus.collectAsState()
     val ruleEngine = remember { LocalKotlinRuleEngine() }
 
     LaunchedEffect(Unit) {
         repository.refreshAll()
+        LedgerEventBus.changes.collect {
+            repository.refreshAll()
+        }
     }
 
     val tabs = remember { listOf("账单", "统计", "规则 AI", "设置") }
@@ -93,6 +107,7 @@ private fun LspLedgerRootScreen() {
     var showAddSheet by remember { mutableStateOf(false) }
     var showCategoryManager by remember { mutableStateOf(false) }
     var testBillInput by remember { mutableStateOf("美团外卖支付 28.50 元") }
+    var lastDispatchResult by remember { mutableStateOf<String?>(null) }
 
     val monthBounds = remember {
         val cal = Calendar.getInstance().apply {
@@ -219,7 +234,7 @@ private fun LspLedgerRootScreen() {
                                 Card(modifier = Modifier.fillMaxWidth()) {
                                     BasicComponent(
                                         title = "还没有账单记录",
-                                        summary = "点击上方「+ 记一笔」体验手动记账；后续阶段 2 将打通微信/支付宝自动入账"
+                                        summary = "点击上方「+ 记一笔」手动记账，或到「规则 AI」页测试自动入账链路"
                                     )
                                 }
                             }
@@ -255,11 +270,11 @@ private fun LspLedgerRootScreen() {
                                 )
                                 BasicComponent(
                                     title = "AI 根据习惯生成规则",
-                                    summary = "阶段 3 将接入 OpenAI 兼容接口：分析未匹配账单与你的纠偏记录，自动生成本地规则"
+                                    summary = "阶段 3 将接入 OpenAI 兼容接口：分析下方捕获的未匹配样本与纠偏记录，自动生成本地规则"
                                 )
                             }
                         }
-                        item { SmallTitle(text = "本地规则沙盒测试") }
+                        item { SmallTitle(text = "规则沙盒与 Hook 投递模拟") }
                         item {
                             val matchResult = remember(testBillInput) {
                                 ruleEngine.evaluateRawBill("SANDBOX", testBillInput)
@@ -277,10 +292,16 @@ private fun LspLedgerRootScreen() {
                                         modifier = Modifier.fillMaxWidth()
                                     )
                                     Text(
-                                        text = if (matchResult.matched) {
-                                            "命中规则：${matchResult.ruleName} → 分类「${matchResult.category}」"
-                                        } else {
-                                            "未命中内置规则（阶段 3 将交由 AI 生成新规则）"
+                                        text = buildString {
+                                            if (matchResult.matched) {
+                                                append("命中规则：${matchResult.ruleName} → 「${matchResult.category}」")
+                                            } else {
+                                                append("未命中内置规则 → 将触发悬浮窗确认")
+                                            }
+                                            matchResult.amountCents?.let {
+                                                append(" · 金额 ¥${formatCents(it)}")
+                                            }
+                                            append(" · 置信度 ${(matchResult.confidence * 100).toInt()}%")
                                         },
                                         fontSize = 13.sp,
                                         color = if (matchResult.matched) {
@@ -289,6 +310,97 @@ private fun LspLedgerRootScreen() {
                                             MiuixTheme.colorScheme.onSurfaceVariantSummary
                                         }
                                     )
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        Button(
+                                            onClick = {
+                                                scope.launch {
+                                                    val status = withContext(Dispatchers.IO) {
+                                                        val extras = Bundle().apply {
+                                                            putString(BillIngestProvider.KEY_SOURCE, "SANDBOX")
+                                                            putString(BillIngestProvider.KEY_RAW_TEXT, testBillInput)
+                                                        }
+                                                        val reply = context.contentResolver.call(
+                                                            BillIngestProvider.CONTENT_URI,
+                                                            BillIngestProvider.METHOD_INGEST_BILL,
+                                                            null,
+                                                            extras
+                                                        )
+                                                        reply?.getString(BillIngestProvider.KEY_STATUS) ?: "ERROR"
+                                                    }
+                                                    lastDispatchResult = "投递结果：$status"
+                                                    repository.refreshAll()
+                                                }
+                                            },
+                                            modifier = Modifier.weight(1f)
+                                        ) {
+                                            Text(text = "模拟 Hook 投递", fontSize = 14.sp)
+                                        }
+                                        Button(
+                                            onClick = {
+                                                testBillInput = "微信支付 巷口杂货铺消费 ${(10..99).random()}.${(10..99).random()} 元"
+                                            }
+                                        ) {
+                                            Text(text = "换未知样本", fontSize = 13.sp)
+                                        }
+                                    }
+                                    if (lastDispatchResult != null) {
+                                        Text(
+                                            text = lastDispatchResult!!,
+                                            fontSize = 12.sp,
+                                            color = MiuixTheme.colorScheme.onSurfaceVariantSummary
+                                        )
+                                    }
+                                }
+                            }
+                        }
+
+                        item { SmallTitle(text = "最近捕获的原始事件 (${rawEvents.size})") }
+
+                        if (rawEvents.isEmpty()) {
+                            item {
+                                Card(modifier = Modifier.fillMaxWidth()) {
+                                    BasicComponent(
+                                        title = "暂无捕获事件",
+                                        summary = "启用 LSPosed 模块后，微信/支付宝/云闪付的交易通知或上方模拟投递都会记录在这里"
+                                    )
+                                }
+                            }
+                        } else {
+                            items(rawEvents, key = { it.id }) { ev ->
+                                Card(modifier = Modifier.fillMaxWidth()) {
+                                    Column(
+                                        modifier = Modifier.padding(14.dp),
+                                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.SpaceBetween
+                                        ) {
+                                            Text(
+                                                text = "${ev.source} · ${ev.status}",
+                                                fontSize = 12.sp,
+                                                fontWeight = FontWeight.SemiBold,
+                                                color = MiuixTheme.colorScheme.primary
+                                            )
+                                            Text(
+                                                text = formatTimeShort(ev.createdAt),
+                                                fontSize = 11.sp,
+                                                color = MiuixTheme.colorScheme.onSurfaceVariantSummary
+                                            )
+                                        }
+                                        Text(
+                                            text = ev.rawText,
+                                            fontSize = 13.sp
+                                        )
+                                        Text(
+                                            text = "推荐分类：${ev.matchedCategory} · 置信度 ${(ev.confidence * 100).toInt()}%",
+                                            fontSize = 12.sp,
+                                            color = MiuixTheme.colorScheme.onSurfaceVariantSummary
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -311,7 +423,33 @@ private fun LspLedgerRootScreen() {
                                     summary = if (xposedStatus.active) {
                                         "已勾选 ${xposedStatus.scopeCount} 个目标应用"
                                     } else {
-                                        "默认推荐：微信 (com.tencent.mm)、支付宝 (com.eg.android.AlipayGphone)"
+                                        "默认推荐：微信、支付宝、云闪付"
+                                    }
+                                )
+                            }
+                        }
+                        item { SmallTitle(text = "自动入账与悬浮窗") }
+                        item {
+                            val canOverlay = Settings.canDrawOverlays(context)
+                            Card(modifier = Modifier.fillMaxWidth()) {
+                                BasicComponent(
+                                    title = "高置信度静默自动入账",
+                                    summary = if (silentAutoRecord) {
+                                        "已开启（置信度 ≥ 85% 自动记账，低置信度弹悬浮窗确认）· 点击切换"
+                                    } else {
+                                        "已关闭（所有捕获账单都优先弹出悬浮窗由你确认）· 点击切换"
+                                    },
+                                    onClick = { appPrefs.setSilentAutoRecord(!silentAutoRecord) }
+                                )
+                                BasicComponent(
+                                    title = "悬浮窗权限（快捷确认卡片）",
+                                    summary = if (canOverlay) "已授予，可正常弹出快捷确认卡片" else "未授予，点击前往系统设置开启",
+                                    onClick = {
+                                        val intent = Intent(
+                                            Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                                            Uri.parse("package:${context.packageName}")
+                                        )
+                                        context.startActivity(intent)
                                     }
                                 )
                             }

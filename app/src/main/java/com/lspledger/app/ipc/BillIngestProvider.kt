@@ -1,0 +1,218 @@
+package com.lspledger.app.ipc
+
+import android.content.ContentProvider
+import android.content.ContentValues
+import android.content.Context
+import android.database.Cursor
+import android.net.Uri
+import android.os.Binder
+import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.provider.Settings
+import android.util.Log
+import android.widget.Toast
+import com.lspledger.app.data.AppPreferences
+import com.lspledger.app.data.LedgerRepository
+import com.lspledger.app.data.RecordType
+import com.lspledger.app.data.formatCents
+import com.lspledger.app.engine.LocalKotlinRuleEngine
+import com.lspledger.app.overlay.FloatingConfirmService
+
+/**
+ * Cross-process bill ingestion provider called by LSPosed hooks running inside
+ * WeChat / Alipay / UnionPay processes (or by LspLedger itself in sandbox tests).
+ *
+ * Strictly validates the caller UID against an explicit allowlist of payment apps.
+ */
+class BillIngestProvider : ContentProvider() {
+
+    private val mainHandler = Handler(Looper.getMainLooper())
+
+    override fun onCreate(): Boolean = true
+
+    override fun call(method: String, arg: String?, extras: Bundle?): Bundle {
+        val result = Bundle()
+        if (method != METHOD_INGEST_BILL || extras == null) {
+            result.putBoolean(KEY_OK, false)
+            result.putString(KEY_STATUS, "INVALID_METHOD")
+            return result
+        }
+
+        val ctx = context ?: return result.apply {
+            putBoolean(KEY_OK, false)
+            putString(KEY_STATUS, "NO_CONTEXT")
+        }
+
+        if (!isAllowedCaller(ctx)) {
+            Log.w(TAG, "event=ingest_rejected uid=${Binder.getCallingUid()}")
+            result.putBoolean(KEY_OK, false)
+            result.putString(KEY_STATUS, "UNAUTHORIZED_CALLER")
+            return result
+        }
+
+        val source = extras.getString(KEY_SOURCE)?.ifBlank { "UNKNOWN" } ?: "UNKNOWN"
+        val rawText = extras.getString(KEY_RAW_TEXT)?.trim().orEmpty()
+        if (rawText.isEmpty()) {
+            result.putBoolean(KEY_OK, false)
+            result.putString(KEY_STATUS, "EMPTY_TEXT")
+            return result
+        }
+
+        val repo = LedgerRepository(ctx)
+        val engine = LocalKotlinRuleEngine()
+        val prefs = AppPreferences(ctx)
+
+        val match = engine.evaluateRawBill(source, rawText)
+        val amountCents = match.amountCents
+
+        if (repo.isDuplicateRecentEventSync(source, amountCents, rawText)) {
+            Log.i(TAG, "event=ingest_deduped source=$source")
+            result.putBoolean(KEY_OK, true)
+            result.putString(KEY_STATUS, "DEDUPED")
+            return result
+        }
+
+        if (amountCents == null || amountCents <= 0L) {
+            repo.recordRawEventSync(
+                source = source,
+                rawText = rawText,
+                amountCents = null,
+                matchedCategory = match.category,
+                confidence = match.confidence,
+                status = "NO_AMOUNT"
+            )
+            result.putBoolean(KEY_OK, true)
+            result.putString(KEY_STATUS, "NO_AMOUNT")
+            return result
+        }
+
+        val silentEnabled = prefs.isSilentAutoRecordEnabled()
+        val highConfidence = match.matched && match.confidence >= AppPreferences.HIGH_CONFIDENCE_THRESHOLD
+
+        if (silentEnabled && highConfidence) {
+            val catId = repo.findCategoryIdByNameSync(match.category, match.recordType)
+            repo.addTransactionSync(
+                type = match.recordType,
+                amountCents = amountCents,
+                categoryId = catId,
+                tags = listOf(sourceToTag(source), "自动记账"),
+                note = match.merchant,
+                source = source
+            )
+            repo.recordRawEventSync(
+                source = source,
+                rawText = rawText,
+                amountCents = amountCents,
+                matchedCategory = match.category,
+                confidence = match.confidence,
+                status = "AUTO_RECORDED"
+            )
+            val prefix = if (match.recordType == RecordType.EXPENSE) "-" else "+"
+            showToast(ctx, "LspLedger 已自动入账：${match.category} $prefix¥${formatCents(amountCents)}")
+            result.putBoolean(KEY_OK, true)
+            result.putString(KEY_STATUS, "AUTO_RECORDED")
+        } else if (Settings.canDrawOverlays(ctx)) {
+            repo.recordRawEventSync(
+                source = source,
+                rawText = rawText,
+                amountCents = amountCents,
+                matchedCategory = match.category,
+                confidence = match.confidence,
+                status = "PENDING_OVERLAY"
+            )
+            mainHandler.post {
+                FloatingConfirmService.show(
+                    context = ctx,
+                    source = source,
+                    rawText = rawText,
+                    amountCents = amountCents,
+                    type = match.recordType,
+                    suggestedCategory = match.category
+                )
+            }
+            result.putBoolean(KEY_OK, true)
+            result.putString(KEY_STATUS, "PENDING_OVERLAY")
+        } else {
+            val catId = repo.findCategoryIdByNameSync(match.category, match.recordType)
+            repo.addTransactionSync(
+                type = match.recordType,
+                amountCents = amountCents,
+                categoryId = catId,
+                tags = listOf(sourceToTag(source), "待确认"),
+                note = match.merchant,
+                source = source
+            )
+            repo.recordRawEventSync(
+                source = source,
+                rawText = rawText,
+                amountCents = amountCents,
+                matchedCategory = match.category,
+                confidence = match.confidence,
+                status = "AUTO_NO_OVERLAY_PERM"
+            )
+            showToast(ctx, "LspLedger 已记录（授予悬浮窗权限可快捷确认分类）")
+            result.putBoolean(KEY_OK, true)
+            result.putString(KEY_STATUS, "AUTO_NO_OVERLAY_PERM")
+        }
+
+        return result
+    }
+
+    private fun isAllowedCaller(context: Context): Boolean {
+        val callingUid = Binder.getCallingUid()
+        if (callingUid == android.os.Process.myUid()) return true
+        val packages = context.packageManager.getPackagesForUid(callingUid) ?: return false
+        return packages.any { it in ALLOWED_CALLER_PACKAGES }
+    }
+
+    private fun showToast(context: Context, message: String) {
+        mainHandler.post {
+            Toast.makeText(context.applicationContext, message, Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    private fun sourceToTag(source: String): String = when (source) {
+        "WECHAT" -> "微信"
+        "ALIPAY" -> "支付宝"
+        "UNIONPAY" -> "云闪付"
+        "SANDBOX" -> "模拟"
+        else -> source
+    }
+
+    override fun query(
+        uri: Uri,
+        projection: Array<out String>?,
+        selection: String?,
+        selectionArgs: Array<out String>?,
+        sortOrder: String?
+    ): Cursor? = null
+
+    override fun getType(uri: Uri): String? = null
+    override fun insert(uri: Uri, values: ContentValues?): Uri? = null
+    override fun delete(uri: Uri, selection: String?, selectionArgs: Array<out String>?): Int = 0
+    override fun update(
+        uri: Uri,
+        values: ContentValues?,
+        selection: String?,
+        selectionArgs: Array<out String>?
+    ): Int = 0
+
+    companion object {
+        const val TAG = "LspLedgerIngest"
+        const val AUTHORITY = "com.lspledger.app.ingest"
+        val CONTENT_URI: Uri = Uri.parse("content://$AUTHORITY")
+        const val METHOD_INGEST_BILL = "ingest_bill"
+        const val KEY_SOURCE = "source"
+        const val KEY_RAW_TEXT = "raw_text"
+        const val KEY_OK = "ok"
+        const val KEY_STATUS = "status"
+
+        private val ALLOWED_CALLER_PACKAGES = setOf(
+            "com.lspledger.app",
+            "com.tencent.mm",
+            "com.eg.android.AlipayGphone",
+            "com.unionpay"
+        )
+    }
+}

@@ -46,6 +46,17 @@ data class DailyStat(
     val incomeCents: Long
 )
 
+data class RawEventItem(
+    val id: Long = 0L,
+    val source: String,
+    val rawText: String,
+    val amountCents: Long?,
+    val matchedCategory: String,
+    val confidence: Float,
+    val status: String,
+    val createdAt: Long
+)
+
 fun formatCents(cents: Long): String {
     val negative = cents < 0
     val abs = kotlin.math.abs(cents)

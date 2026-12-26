@@ -22,10 +22,98 @@ class LedgerRepository(context: Context) {
     private val _transactions = MutableStateFlow<List<TransactionItem>>(emptyList())
     val transactions: StateFlow<List<TransactionItem>> = _transactions.asStateFlow()
 
+    private val _rawEvents = MutableStateFlow<List<RawEventItem>>(emptyList())
+    val rawEvents: StateFlow<List<RawEventItem>> = _rawEvents.asStateFlow()
+
     suspend fun refreshAll() = withContext(Dispatchers.IO) {
         _categories.value = queryCategories()
         _transactions.value = queryTransactions()
+        _rawEvents.value = queryRawEvents()
     }
+
+    fun addTransactionSync(
+        type: RecordType,
+        amountCents: Long,
+        categoryId: Long,
+        tags: List<String>,
+        note: String,
+        source: String = "MANUAL",
+        occurredAt: Long = System.currentTimeMillis()
+    ): Long {
+        val db = dbHelper.writableDatabase
+        val values = ContentValues().apply {
+            put("type", type.dbValue)
+            put("amount_cents", amountCents)
+            put("category_id", categoryId)
+            put("tags", tags.map { it.trim() }.filter { it.isNotEmpty() }.distinct().joinToString(","))
+            put("note", note.trim())
+            put("source", source)
+            put("occurred_at", occurredAt)
+            put("created_at", System.currentTimeMillis())
+        }
+        val id = db.insert("transactions", null, values)
+        LedgerEventBus.notifyChanged()
+        return id
+    }
+
+    fun findCategoryIdByNameSync(name: String, type: RecordType): Long {
+        val db = dbHelper.readableDatabase
+        db.rawQuery(
+            "SELECT id FROM categories WHERE name = ? AND type = ? LIMIT 1",
+            arrayOf(name, type.dbValue)
+        ).use { cursor ->
+            if (cursor.moveToFirst()) return cursor.getLong(0)
+        }
+        db.rawQuery(
+            "SELECT id FROM categories WHERE type = ? ORDER BY sort_order ASC, id ASC LIMIT 1",
+            arrayOf(type.dbValue)
+        ).use { cursor ->
+            if (cursor.moveToFirst()) return cursor.getLong(0)
+        }
+        return 1L
+    }
+
+    fun isDuplicateRecentEventSync(source: String, amountCents: Long?, rawText: String, windowMs: Long = 60_000L): Boolean {
+        val db = dbHelper.readableDatabase
+        val since = System.currentTimeMillis() - windowMs
+        val cursor = if (amountCents != null) {
+            db.rawQuery(
+                "SELECT id FROM raw_events WHERE source = ? AND amount_cents = ? AND created_at >= ? LIMIT 1",
+                arrayOf(source, amountCents.toString(), since.toString())
+            )
+        } else {
+            db.rawQuery(
+                "SELECT id FROM raw_events WHERE source = ? AND raw_text = ? AND created_at >= ? LIMIT 1",
+                arrayOf(source, rawText, since.toString())
+            )
+        }
+        cursor.use { return it.moveToFirst() }
+    }
+
+    fun recordRawEventSync(
+        source: String,
+        rawText: String,
+        amountCents: Long?,
+        matchedCategory: String,
+        confidence: Float,
+        status: String
+    ): Long {
+        val db = dbHelper.writableDatabase
+        val values = ContentValues().apply {
+            put("source", source)
+            put("raw_text", rawText)
+            if (amountCents != null) put("amount_cents", amountCents) else putNull("amount_cents")
+            put("matched_category", matchedCategory)
+            put("confidence", confidence)
+            put("status", status)
+            put("created_at", System.currentTimeMillis())
+        }
+        val id = db.insert("raw_events", null, values)
+        LedgerEventBus.notifyChanged()
+        return id
+    }
+
+    fun queryCategoriesSync(): List<CategoryEntity> = queryCategories()
 
     suspend fun addTransaction(
         type: RecordType,
@@ -182,6 +270,31 @@ class LedgerRepository(context: Context) {
                         note = cursor.getString(7) ?: "",
                         source = cursor.getString(8) ?: "MANUAL",
                         occurredAt = cursor.getLong(9)
+                    )
+                )
+            }
+        }
+        return list
+    }
+
+    private fun queryRawEvents(limit: Int = 30): List<RawEventItem> {
+        val db = dbHelper.readableDatabase
+        val list = mutableListOf<RawEventItem>()
+        db.rawQuery(
+            "SELECT id, source, raw_text, amount_cents, matched_category, confidence, status, created_at FROM raw_events ORDER BY created_at DESC LIMIT ?",
+            arrayOf(limit.toString())
+        ).use { cursor ->
+            while (cursor.moveToNext()) {
+                list.add(
+                    RawEventItem(
+                        id = cursor.getLong(0),
+                        source = cursor.getString(1),
+                        rawText = cursor.getString(2),
+                        amountCents = if (cursor.isNull(3)) null else cursor.getLong(3),
+                        matchedCategory = cursor.getString(4) ?: "",
+                        confidence = cursor.getFloat(5),
+                        status = cursor.getString(6) ?: "",
+                        createdAt = cursor.getLong(7)
                     )
                 )
             }

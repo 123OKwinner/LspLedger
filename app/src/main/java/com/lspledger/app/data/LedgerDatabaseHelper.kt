@@ -69,11 +69,32 @@ class LedgerDatabaseHelper(context: Context) : SQLiteOpenHelper(
         db.execSQL("CREATE INDEX idx_tx_occurred_at ON transactions(occurred_at DESC)")
         db.execSQL("CREATE INDEX idx_tx_type ON transactions(type)")
 
+        createRawEventsTable(db)
         seedDefaultCategories(db)
     }
 
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
-        // Initial version 1
+        if (oldVersion < 2) {
+            createRawEventsTable(db)
+        }
+    }
+
+    private fun createRawEventsTable(db: SQLiteDatabase) {
+        db.execSQL(
+            """
+            CREATE TABLE IF NOT EXISTS raw_events (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                source TEXT NOT NULL,
+                raw_text TEXT NOT NULL,
+                amount_cents INTEGER,
+                matched_category TEXT NOT NULL DEFAULT '',
+                confidence REAL NOT NULL DEFAULT 0.0,
+                status TEXT NOT NULL DEFAULT 'CAPTURED',
+                created_at INTEGER NOT NULL
+            )
+            """.trimIndent()
+        )
+        db.execSQL("CREATE INDEX IF NOT EXISTS idx_raw_created_at ON raw_events(created_at DESC)")
     }
 
     private fun seedDefaultCategories(db: SQLiteDatabase) {
@@ -105,6 +126,6 @@ class LedgerDatabaseHelper(context: Context) : SQLiteOpenHelper(
 
     companion object {
         const val DB_NAME = "lspledger.db"
-        const val DB_VERSION = 1
+        const val DB_VERSION = 2
     }
 }
