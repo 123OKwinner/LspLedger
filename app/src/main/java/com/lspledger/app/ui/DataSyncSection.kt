@@ -2,6 +2,16 @@ package com.lspledger.app.ui
 
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -197,7 +207,16 @@ fun DataSyncSection(
         }
 
         SmallTitle(text = "本地加密备份与 WebDAV 云同步")
-        Card(modifier = Modifier.fillMaxWidth()) {
+        Card(
+            modifier = Modifier
+                .fillMaxWidth()
+                .animateContentSize(
+                    animationSpec = spring(
+                        dampingRatio = Spring.DampingRatioNoBouncy,
+                        stiffness = Spring.StiffnessMediumLow
+                    )
+                )
+        ) {
             BasicComponent(
                 title = "WebDAV 与备份加密密码配置",
                 summary = if (webDavConfig.isConfigured) {
@@ -208,7 +227,18 @@ fun DataSyncSection(
                 onClick = { showWebDavEditor = !showWebDavEditor }
             )
 
-            if (showWebDavEditor) {
+            AnimatedVisibility(
+                visible = showWebDavEditor,
+                enter = expandVertically(
+                    animationSpec = spring(
+                        dampingRatio = Spring.DampingRatioNoBouncy,
+                        stiffness = Spring.StiffnessMediumLow
+                    )
+                ) + fadeIn(tween(durationMillis = 200, easing = FastOutSlowInEasing)),
+                exit = shrinkVertically(
+                    animationSpec = tween(durationMillis = 200, easing = FastOutSlowInEasing)
+                ) + fadeOut(tween(durationMillis = 150, easing = FastOutSlowInEasing))
+            ) {
                 Column(
                     modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
@@ -353,9 +383,20 @@ fun DataSyncSection(
                     }
                 }
 
-                if (statusMsg != null) {
+                AnimatedVisibility(
+                    visible = statusMsg != null,
+                    enter = expandVertically(
+                        animationSpec = spring(
+                            dampingRatio = Spring.DampingRatioNoBouncy,
+                            stiffness = Spring.StiffnessMediumLow
+                        )
+                    ) + fadeIn(tween(durationMillis = 180, easing = FastOutSlowInEasing)),
+                    exit = shrinkVertically(
+                        animationSpec = tween(durationMillis = 160, easing = FastOutSlowInEasing)
+                    ) + fadeOut(tween(durationMillis = 140, easing = FastOutSlowInEasing))
+                ) {
                     Text(
-                        text = statusMsg!!,
+                        text = statusMsg.orEmpty(),
                         fontSize = 12.sp,
                         color = MiuixTheme.colorScheme.primary
                     )

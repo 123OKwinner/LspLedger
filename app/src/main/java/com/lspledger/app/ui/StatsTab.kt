@@ -1,5 +1,12 @@
 package com.lspledger.app.ui
 
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -15,8 +22,10 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -52,6 +61,16 @@ fun StatsSection(
     val activeStats = if (modeIndex == 0) expenseStats else incomeStats
     val totalCents = activeStats.sumOf { it.totalCents }
 
+    var chartAnimationReady by remember(modeIndex) { mutableStateOf(false) }
+    LaunchedEffect(modeIndex) {
+        chartAnimationReady = true
+    }
+    val donutSweepProgress by animateFloatAsState(
+        targetValue = if (chartAnimationReady) 1f else 0f,
+        animationSpec = tween(durationMillis = 520, easing = FastOutSlowInEasing),
+        label = "donut_sweep_progress"
+    )
+
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         MiuixSegmentedSwitch(
             options = listOf("支出统计", "收入统计"),
@@ -59,7 +78,16 @@ fun StatsSection(
             onSelect = { modeIndex = it }
         )
 
-        Card(modifier = Modifier.fillMaxWidth()) {
+        Card(
+            modifier = Modifier
+                .fillMaxWidth()
+                .animateContentSize(
+                    animationSpec = spring(
+                        dampingRatio = Spring.DampingRatioNoBouncy,
+                        stiffness = Spring.StiffnessMediumLow
+                    )
+                )
+        ) {
             if (activeStats.isEmpty()) {
                 BasicComponent(
                     title = "暂无${currentType.label}数据",
@@ -79,7 +107,7 @@ fun StatsSection(
                             val topLeft = Offset(strokeWidth / 2f, strokeWidth / 2f)
                             var startAngle = -90f
                             activeStats.forEach { stat ->
-                                val sweep = max(stat.ratio * 360f, 2f)
+                                val sweep = max(stat.ratio * 360f, 2f) * donutSweepProgress
                                 drawArc(
                                     color = parseHexColor(stat.colorHex),
                                     startAngle = startAngle,
@@ -115,6 +143,7 @@ fun StatsSection(
                         activeStats.forEach { stat ->
                             val color = parseHexColor(stat.colorHex)
                             val pct = (stat.ratio * 100f).toInt()
+                            val animatedBarFraction = (stat.ratio * donutSweepProgress).coerceIn(0.03f, 1f)
                             Column(modifier = Modifier.fillMaxWidth()) {
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
@@ -151,7 +180,7 @@ fun StatsSection(
                                 ) {
                                     Box(
                                         modifier = Modifier
-                                            .fillMaxWidth(stat.ratio.coerceIn(0.03f, 1f))
+                                            .fillMaxWidth(animatedBarFraction)
                                             .height(6.dp)
                                             .clip(RoundedCornerShape(3.dp))
                                             .background(color)
@@ -171,7 +200,7 @@ fun StatsSection(
                 if (currentType == RecordType.EXPENSE) it.expenseCents else it.incomeCents
             }
             val maxVal = max(values.maxOrNull() ?: 0L, 1L)
-            val barColor = if (currentType == RecordType.EXPENSE) Color(0xFFFF6B6B) else Color(0xFF00B894)
+            val targetBarColor = if (currentType == RecordType.EXPENSE) Color(0xFFFF6B6B) else Color(0xFF00B894)
 
             Column(
                 modifier = Modifier
@@ -187,7 +216,20 @@ fun StatsSection(
                 ) {
                     dailyStats.forEachIndexed { idx, day ->
                         val v = values[idx]
-                        val ratio = (v.toFloat() / maxVal.toFloat()).coerceIn(0f, 1f)
+                        val targetRatio = (v.toFloat() / maxVal.toFloat()).coerceIn(0f, 1f)
+                        val animatedRatio by animateFloatAsState(
+                            targetValue = targetRatio,
+                            animationSpec = spring(
+                                dampingRatio = Spring.DampingRatioNoBouncy,
+                                stiffness = Spring.StiffnessMediumLow
+                            ),
+                            label = "daily_bar_ratio_$idx"
+                        )
+                        val animatedBarColor by animateColorAsState(
+                            targetValue = if (v > 0) targetBarColor else MiuixTheme.colorScheme.surfaceVariant,
+                            animationSpec = tween(durationMillis = 240, easing = FastOutSlowInEasing),
+                            label = "daily_bar_color_$idx"
+                        )
                         Column(
                             horizontalAlignment = Alignment.CenterHorizontally,
                             verticalArrangement = Arrangement.Bottom,
@@ -196,11 +238,9 @@ fun StatsSection(
                             Box(
                                 modifier = Modifier
                                     .width(16.dp)
-                                    .height((ratio * 76f).dp.coerceAtLeast(if (v > 0) 6.dp else 2.dp))
+                                    .height((animatedRatio * 76f).dp.coerceAtLeast(if (v > 0) 6.dp else 2.dp))
                                     .clip(RoundedCornerShape(topStart = 4.dp, topEnd = 4.dp))
-                                    .background(
-                                        if (v > 0) barColor else MiuixTheme.colorScheme.surfaceVariant
-                                    )
+                                    .background(animatedBarColor)
                             )
                             Spacer(modifier = Modifier.height(6.dp))
                             Text(

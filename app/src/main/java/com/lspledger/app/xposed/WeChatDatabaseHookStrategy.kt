@@ -7,10 +7,11 @@ import android.os.Bundle
 import android.util.Log
 import io.github.libxposed.api.XposedInterface
 import io.github.libxposed.api.XposedModule
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executors
 
 /**
- * WeChat WCDB hook strategy.
+ * WeChat WCDB hook strategy (installed on the post-Tinker runtime ClassLoader).
  *
  * Captures complete raw payloads for payment/transfer/red-packet/system rows in `message`
  * and `AppMessage` tables (ignoring normal chat text/image/voice types) and forwards the
@@ -18,10 +19,12 @@ import java.util.concurrent.Executors
  */
 class WeChatDatabaseHookStrategy(
     private val module: XposedModule,
-    private val classLoader: ClassLoader
+    private val classLoader: ClassLoader,
+    private val application: Application? = null
 ) {
     private val executor = Executors.newSingleThreadExecutor()
-    private val seenTables = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
+    private val seenTables = ConcurrentHashMap.newKeySet<String>()
+    private val recentRows = ConcurrentHashMap<Int, Long>()
 
     fun install(): Boolean {
         var hookedCount = 0
@@ -63,7 +66,7 @@ class WeChatDatabaseHookStrategy(
                                 if (seenTables.size < 12 && seenTables.add(table)) {
                                     module.log(Log.INFO, TAG, "event=wcdb_alive method=${method.name} table=$table")
                                 }
-                                handleInsert(table, values)
+                                handleRowWrite(table, values)
                             }
                         } catch (t: Throwable) {
                             module.log(Log.WARN, TAG, "event=wechat_db_inspect_error", t)
@@ -77,37 +80,140 @@ class WeChatDatabaseHookStrategy(
         return hookedCount > 0
     }
 
-    private fun handleInsert(table: String, values: ContentValues) {
+    private fun handleRowWrite(table: String, values: ContentValues) {
         if (table != TABLE_MESSAGE && table != TABLE_APP_MESSAGE) return
         val type = values.getAsInteger("type") ?: return
 
-        if (table == TABLE_MESSAGE && type !in WATCHED_MSG_TYPES) return
+        val rawBody = when (table) {
+            TABLE_MESSAGE -> {
+                if (type !in WATCHED_MSG_TYPES) return
+                val content = values.getAsString("content").orEmpty().trim()
+                if (content.isEmpty()) return
+                if (type == TYPE_GROUP_SYSTEM && !SYSTEM_BILL_KEYWORDS.any { content.contains(it) }) {
+                    return
+                }
+                content
+            }
+            TABLE_APP_MESSAGE -> {
+                if (type != APPMSG_TYPE_TRANSFER && type != APPMSG_TYPE_ARTICLE) return
+                val xml = values.getAsString("xml").orEmpty().trim()
+                val title = values.getAsString("title").orEmpty().trim()
+                val desc = values.getAsString("description").orEmpty().trim()
+                val combined = xml.ifEmpty { listOf(title, desc).filter { it.isNotEmpty() }.joinToString(" | ") }
+                if (combined.isEmpty()) return
+                if (type == APPMSG_TYPE_ARTICLE && !SYSTEM_BILL_KEYWORDS.any { combined.contains(it) }) {
+                    return
+                }
+                combined
+            }
+            else -> return
+        }
+
+        // Deduplicate rapid insert + update on the same message row
+        val now = System.currentTimeMillis()
+        val dedupKey = (table.hashCode() * 31 + type) * 31 + rawBody.hashCode()
+        val prev = recentRows.put(dedupKey, now)
+        if (prev != null && now - prev < DEDUP_WINDOW_MS) return
+        if (recentRows.size > 128) {
+            recentRows.entries.removeIf { now - it.value > DEDUP_WINDOW_MS }
+        }
 
         val isSend = values.getAsInteger("isSend")
         val talker = values.getAsString("talker").orEmpty()
-        val rawBody = when (table) {
-            TABLE_MESSAGE -> values.getAsString("content").orEmpty()
-            TABLE_APP_MESSAGE -> values.getAsString("xml")
-                ?.ifBlank { values.getAsString("description").orEmpty() }
-                .orEmpty()
-            else -> ""
-        }.trim()
+        val chatUser = WeChatRuntimeCache.resolveUser(talker)
+        val payTools = WeChatRuntimeCache.getPayTools()
+        val payShop = WeChatRuntimeCache.getPayShop()
+        val summaryLine = extractReadableSummary(table, type, isSend, rawBody, chatUser, payTools, payShop)
 
-        if (rawBody.isEmpty()) return
-
-        module.log(Log.INFO, TAG, "event=wechat_db_raw table=$table type=$type isSend=$isSend len=${rawBody.length}")
+        module.log(
+            Log.INFO,
+            TAG,
+            "event=wechat_db_raw table=$table type=$type isSend=$isSend talker=$talker len=${rawBody.length}"
+        )
 
         val fullRaw = buildString {
             append("[WCDB table=$table type=$type isSend=$isSend")
-            if (talker.isNotEmpty()) append(" talker=$talker")
+            if (chatUser.isNotEmpty()) append(" user=$chatUser")
+            if (payTools.isNotEmpty()) append(" payTools=$payTools")
             append("]\n")
+            if (summaryLine.isNotEmpty()) {
+                append(summaryLine)
+                append("\n")
+            }
             append(rawBody.take(MAX_RAW_LEN))
         }
         dispatchToIngest(fullRaw)
     }
 
+    private fun extractReadableSummary(
+        table: String,
+        type: Int,
+        isSend: Int?,
+        rawBody: String,
+        chatUser: String,
+        payTools: String,
+        payShop: String
+    ): String {
+        val parts = mutableListOf<String>()
+        val title = extractXmlTag(rawBody, "title")
+        val des = extractXmlTag(rawBody, "des")
+        val feeDesc = extractXmlTag(rawBody, "feedesc")
+        val paySubType = extractXmlTag(rawBody, "paysubtype")
+        val payMemo = extractXmlTag(rawBody, "pay_memo")
+        val senderTitle = extractXmlTag(rawBody, "sendertitle")
+        val receiverTitle = extractXmlTag(rawBody, "receivertitle")
+        val wishing = extractXmlTag(rawBody, "wishing")
+
+        when {
+            type == TYPE_TRANSFER || (table == TABLE_APP_MESSAGE && type == APPMSG_TYPE_TRANSFER) -> {
+                val directionHint = when (paySubType) {
+                    "1" -> if (isSend == 1) "微信转账转出" else "收到微信转账待收款"
+                    "3" -> if (isSend == 1) "微信转账已收款" else "微信转账已被接收"
+                    "4" -> "微信转账已退回"
+                    else -> if (isSend == 1) "微信转账转出" else "收到微信转账"
+                }
+                parts.add(directionHint)
+                if (feeDesc.isNotEmpty()) parts.add(feeDesc)
+                if (chatUser.isNotEmpty()) parts.add("对方:$chatUser")
+                if (payMemo.isNotEmpty()) parts.add("备注:$payMemo")
+            }
+            type == TYPE_RED_PACKAGE -> {
+                val directionHint = if (isSend == 1) "发出红包" else "收到红包"
+                parts.add(directionHint)
+                if (senderTitle.isNotEmpty() && isSend == 1) parts.add(senderTitle)
+                if (receiverTitle.isNotEmpty() && isSend != 1) parts.add(receiverTitle)
+                if (wishing.isNotEmpty()) parts.add(wishing)
+                if (chatUser.isNotEmpty()) parts.add("对方:$chatUser")
+            }
+            type == TYPE_MSG_BOX || (table == TABLE_APP_MESSAGE && type == APPMSG_TYPE_ARTICLE) -> {
+                if (title.isNotEmpty()) parts.add(title)
+                if (des.isNotEmpty()) parts.add(des.replace("\n", " "))
+            }
+            type == TYPE_GROUP_SYSTEM -> {
+                if (chatUser.isNotEmpty()) parts.add("会话:$chatUser")
+            }
+        }
+
+        if (payTools.isNotEmpty()) parts.add("方式:$payTools")
+        if (payShop.isNotEmpty()) parts.add("对象:$payShop")
+        return parts.joinToString(" | ")
+    }
+
+    private fun extractXmlTag(xml: String, tag: String): String {
+        val open = "<$tag>"
+        val close = "</$tag>"
+        val start = xml.indexOf(open)
+        if (start < 0) return ""
+        val end = xml.indexOf(close, start + open.length)
+        if (end < 0) return ""
+        return xml.substring(start + open.length, end)
+            .removePrefix("<![CDATA[")
+            .removeSuffix("]]>")
+            .trim()
+    }
+
     private fun dispatchToIngest(rawText: String) {
-        val app = resolveCurrentApplication() ?: return
+        val app = application ?: resolveCurrentApplication() ?: return
         executor.execute {
             try {
                 val bundle = Bundle().apply {
@@ -136,7 +242,8 @@ class WeChatDatabaseHookStrategy(
 
     private companion object {
         const val TAG = "LspLedgerXposed"
-        const val MAX_RAW_LEN = 1800
+        const val MAX_RAW_LEN = 6000
+        const val DEDUP_WINDOW_MS = 5_000L
         val INGEST_URI: Uri = Uri.parse("content://com.lspledger.app.ingest")
 
         val WCDB_CANDIDATE_CLASSES = listOf(
@@ -152,5 +259,12 @@ class WeChatDatabaseHookStrategy(
         const val TYPE_GROUP_SYSTEM = 10000
         const val TYPE_RED_PACKAGE = 436207665
         val WATCHED_MSG_TYPES = setOf(TYPE_MSG_BOX, TYPE_TRANSFER, TYPE_GROUP_SYSTEM, TYPE_RED_PACKAGE)
+
+        const val APPMSG_TYPE_ARTICLE = 5
+        const val APPMSG_TYPE_TRANSFER = 2000
+
+        val SYSTEM_BILL_KEYWORDS = listOf(
+            "支付", "收款", "付款", "扣款", "退款", "退回", "账单", "转账", "红包", "群收款", "零钱", "消费", "到账", "￥", "¥"
+        )
     }
 }

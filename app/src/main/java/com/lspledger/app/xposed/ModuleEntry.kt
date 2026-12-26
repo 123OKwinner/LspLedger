@@ -1,21 +1,28 @@
 package com.lspledger.app.xposed
 
+import android.app.Application
+import android.app.Instrumentation
 import android.util.Log
+import io.github.libxposed.api.XposedInterface
 import io.github.libxposed.api.XposedModule
 import io.github.libxposed.api.XposedModuleInterface
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicBoolean
 
 /**
  * Modern Xposed API (libxposed API 102) entrypoint for LspLedger.
  *
  * Routes each supported payment app to its dedicated core payment hook strategy:
- * - WeChat: WCDB SQLiteDatabase.insertWithOnConflict (message & AppMessage tables) + Notification fallback
+ * - WeChat: waits for `Instrumentation.callApplicationOnCreate` so Tinker finishes swapping
+ *   `Application.classLoader`, then hooks WCDB + PayTools/WebView + DexKit NetScenes, plus
+ *   immediate Notification fallback.
  * - Alipay: SyncMessage.getData() long-link message box + Notification fallback
  * - UnionPay: NotificationHookStrategy
  */
 class ModuleEntry : XposedModule() {
 
     private val installedPackages = ConcurrentHashMap.newKeySet<String>()
+    private val wechatRuntimeInstalled = AtomicBoolean(false)
 
     @Volatile
     private var loadedProcess: String? = null
@@ -46,13 +53,9 @@ class ModuleEntry : XposedModule() {
         try {
             when (pkg) {
                 PKG_WECHAT -> {
-                    val wcdbOk = WeChatDatabaseHookStrategy(this, param.classLoader).install()
-                    val apkPath = param.applicationInfo.sourceDir
-                    if (!apkPath.isNullOrBlank()) {
-                        WeChatNetSceneHookStrategy(this, param.classLoader, apkPath).installAsync()
-                    }
                     NotificationHookStrategy(this, sourceTag).install()
-                    log(Log.INFO, TAG, "event=wechat_hooks_ready wcdb=$wcdbOk")
+                    val apkPath = param.applicationInfo.sourceDir.orEmpty()
+                    installWeChatAfterTinker(param.classLoader, apkPath)
                 }
                 PKG_ALIPAY -> {
                     val syncOk = AlipaySyncHookStrategy(this, param.classLoader).install()
@@ -67,6 +70,82 @@ class ModuleEntry : XposedModule() {
         } catch (t: Throwable) {
             installedPackages.remove(pkg)
             log(Log.ERROR, TAG, "event=install_failed package=$pkg process=$proc", t)
+        }
+    }
+
+    /**
+     * WeChat uses Tencent Tinker (`TinkerApplication`), which replaces `LoadedApk.mClassLoader`
+     * with a Tinker ClassLoader backed by `tinker_classN.apk` during `attachBaseContext`.
+     * Hooking `Instrumentation.callApplicationOnCreate` ensures all WeChat hooks bind to the
+     * active post-Tinker runtime ClassLoader instead of the stale pre-Tinker base ClassLoader.
+     */
+    private fun installWeChatAfterTinker(baseClassLoader: ClassLoader, apkPath: String) {
+        val callAppOnCreate = runCatching {
+            Instrumentation::class.java.getDeclaredMethod(
+                "callApplicationOnCreate",
+                Application::class.java
+            )
+        }.getOrNull()
+
+        if (callAppOnCreate != null) {
+            callAppOnCreate.isAccessible = true
+            hook(callAppOnCreate)
+                .setExceptionMode(XposedInterface.ExceptionMode.DEFAULT)
+                .intercept { chain ->
+                    val res = chain.proceed()
+                    val app = chain.args.getOrNull(0) as? Application
+                    if (app != null) {
+                        installWeChatRuntimeHooks(app, baseClassLoader, apkPath)
+                    }
+                    res
+                }
+            log(Log.INFO, TAG, "event=wechat_tinker_gate_installed")
+        }
+
+        // Fallback if Application was already created before onPackageReady
+        val existingApp = resolveCurrentApplication()
+        if (existingApp != null) {
+            installWeChatRuntimeHooks(existingApp, baseClassLoader, apkPath)
+        } else if (callAppOnCreate == null) {
+            installWeChatRuntimeHooks(null, baseClassLoader, apkPath)
+        }
+    }
+
+    private fun installWeChatRuntimeHooks(
+        app: Application?,
+        baseClassLoader: ClassLoader,
+        apkPath: String
+    ) {
+        if (!wechatRuntimeInstalled.compareAndSet(false, true)) return
+
+        val runtimeClassLoader = app?.classLoader ?: baseClassLoader
+        val swapped = runtimeClassLoader !== baseClassLoader
+        log(
+            Log.INFO,
+            TAG,
+            "event=wechat_runtime_cl_ready app=${app?.javaClass?.name} cl=${runtimeClassLoader.javaClass.name} swapped=$swapped"
+        )
+
+        val wcdbOk = WeChatDatabaseHookStrategy(this, runtimeClassLoader, app).install()
+        val (payToolsOk, webViewOk) = WeChatPayContextHookStrategy(this, runtimeClassLoader, app).install()
+        if (apkPath.isNotBlank()) {
+            WeChatNetSceneHookStrategy(this, runtimeClassLoader, app, apkPath).installAsync()
+        }
+        log(
+            Log.INFO,
+            TAG,
+            "event=wechat_hooks_ready wcdb=$wcdbOk payTools=$payToolsOk webView=$webViewOk swapped=$swapped"
+        )
+    }
+
+    private fun resolveCurrentApplication(): Application? {
+        return try {
+            val activityThread = Class.forName("android.app.ActivityThread")
+            val method = activityThread.getDeclaredMethod("currentApplication")
+            method.isAccessible = true
+            method.invoke(null) as? Application
+        } catch (_: Throwable) {
+            null
         }
     }
 

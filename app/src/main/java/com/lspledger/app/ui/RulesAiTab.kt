@@ -1,6 +1,16 @@
 package com.lspledger.app.ui
 
 import android.os.Bundle
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -106,7 +116,16 @@ fun RulesAiSection(
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         // 1. AI Config Card
         SmallTitle(text = "AI 规则工程师（OpenAI 兼容接口）")
-        Card(modifier = Modifier.fillMaxWidth()) {
+        Card(
+            modifier = Modifier
+                .fillMaxWidth()
+                .animateContentSize(
+                    animationSpec = spring(
+                        dampingRatio = Spring.DampingRatioNoBouncy,
+                        stiffness = Spring.StiffnessMediumLow
+                    )
+                )
+        ) {
             BasicComponent(
                 title = "AI 接口配置",
                 summary = if (aiConfig.isConfigured) {
@@ -116,7 +135,18 @@ fun RulesAiSection(
                 },
                 onClick = { showAiConfigEditor = !showAiConfigEditor }
             )
-            if (showAiConfigEditor) {
+            AnimatedVisibility(
+                visible = showAiConfigEditor,
+                enter = expandVertically(
+                    animationSpec = spring(
+                        dampingRatio = Spring.DampingRatioNoBouncy,
+                        stiffness = Spring.StiffnessMediumLow
+                    )
+                ) + fadeIn(tween(durationMillis = 200, easing = FastOutSlowInEasing)),
+                exit = shrinkVertically(
+                    animationSpec = tween(durationMillis = 200, easing = FastOutSlowInEasing)
+                ) + fadeOut(tween(durationMillis = 150, easing = FastOutSlowInEasing))
+            ) {
                 Column(
                     modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp)
@@ -161,7 +191,16 @@ fun RulesAiSection(
         val matchResult = remember(testBillInput, customRules) {
             ruleEngine.evaluateRawBill("SANDBOX", testBillInput, customRules)
         }
-        Card(modifier = Modifier.fillMaxWidth()) {
+        Card(
+            modifier = Modifier
+                .fillMaxWidth()
+                .animateContentSize(
+                    animationSpec = spring(
+                        dampingRatio = Spring.DampingRatioNoBouncy,
+                        stiffness = Spring.StiffnessMediumLow
+                    )
+                )
+        ) {
             Column(
                 modifier = Modifier.padding(16.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
@@ -260,16 +299,36 @@ fun RulesAiSection(
                     }
                 }
 
-                if (lastDispatchResult != null) {
+                AnimatedVisibility(
+                    visible = lastDispatchResult != null,
+                    enter = expandVertically(
+                        animationSpec = spring(
+                            dampingRatio = Spring.DampingRatioNoBouncy,
+                            stiffness = Spring.StiffnessMediumLow
+                        )
+                    ) + fadeIn(tween(180, easing = FastOutSlowInEasing)),
+                    exit = shrinkVertically(tween(160, easing = FastOutSlowInEasing)) +
+                        fadeOut(tween(140, easing = FastOutSlowInEasing))
+                ) {
                     Text(
-                        text = lastDispatchResult!!,
+                        text = lastDispatchResult.orEmpty(),
                         fontSize = 12.sp,
                         color = MiuixTheme.colorScheme.onSurfaceVariantSummary
                     )
                 }
-                if (aiStatusMsg != null) {
+                AnimatedVisibility(
+                    visible = aiStatusMsg != null,
+                    enter = expandVertically(
+                        animationSpec = spring(
+                            dampingRatio = Spring.DampingRatioNoBouncy,
+                            stiffness = Spring.StiffnessMediumLow
+                        )
+                    ) + fadeIn(tween(180, easing = FastOutSlowInEasing)),
+                    exit = shrinkVertically(tween(160, easing = FastOutSlowInEasing)) +
+                        fadeOut(tween(140, easing = FastOutSlowInEasing))
+                ) {
                     Text(
-                        text = aiStatusMsg!!,
+                        text = aiStatusMsg.orEmpty(),
                         fontSize = 12.sp,
                         color = MiuixTheme.colorScheme.primary
                     )
@@ -278,42 +337,54 @@ fun RulesAiSection(
         }
 
         // 3. AI Draft Rules Preview & Backtest
-        if (draftRules.isNotEmpty()) {
-            SmallTitle(text = "AI 生成的规则草稿（回测确认）")
-            draftRules.forEach { draft ->
-                val backtest = ruleEngine.evaluateRawBill("BACKTEST", testBillInput, listOf(draft))
-                Card(modifier = Modifier.fillMaxWidth()) {
-                    Column(
-                        modifier = Modifier.padding(14.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        Text(
-                            text = "${draft.name} → ${draft.recordType.label}「${draft.targetCategory}」",
-                            fontSize = 15.sp,
-                            fontWeight = FontWeight.SemiBold
-                        )
-                        Text(
-                            text = "匹配条件：${if (draft.isRegex) "正则" else "关键词"}「${draft.pattern}」",
-                            fontSize = 13.sp,
-                            color = MiuixTheme.colorScheme.onSurfaceVariantSummary
-                        )
-                        Text(
-                            text = if (backtest.matched) "沙盒回测：✅ 命中当前样本" else "沙盒回测：当前沙盒样本未命中（可能针对历史纠偏样本）",
-                            fontSize = 12.sp,
-                            color = if (backtest.matched) Color(0xFF00A86B) else MiuixTheme.colorScheme.onSurfaceVariantSummary
-                        )
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Button(
-                                onClick = {
-                                    onAddRule(draft)
-                                    draftRules = draftRules - draft
-                                    aiStatusMsg = "已启用 AI 规则「${draft.name}」"
+        AnimatedVisibility(
+            visible = draftRules.isNotEmpty(),
+            enter = expandVertically(
+                animationSpec = spring(
+                    dampingRatio = Spring.DampingRatioNoBouncy,
+                    stiffness = Spring.StiffnessMediumLow
+                )
+            ) + fadeIn(tween(220, easing = FastOutSlowInEasing)),
+            exit = shrinkVertically(tween(200, easing = FastOutSlowInEasing)) +
+                fadeOut(tween(160, easing = FastOutSlowInEasing))
+        ) {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                SmallTitle(text = "AI 生成的规则草稿（回测确认）")
+                draftRules.forEach { draft ->
+                    val backtest = ruleEngine.evaluateRawBill("BACKTEST", testBillInput, listOf(draft))
+                    Card(modifier = Modifier.fillMaxWidth()) {
+                        Column(
+                            modifier = Modifier.padding(14.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Text(
+                                text = "${draft.name} → ${draft.recordType.label}「${draft.targetCategory}」",
+                                fontSize = 15.sp,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                            Text(
+                                text = "匹配条件：${if (draft.isRegex) "正则" else "关键词"}「${draft.pattern}」",
+                                fontSize = 13.sp,
+                                color = MiuixTheme.colorScheme.onSurfaceVariantSummary
+                            )
+                            Text(
+                                text = if (backtest.matched) "沙盒回测：✅ 命中当前样本" else "沙盒回测：当前沙盒样本未命中（可能针对历史纠偏样本）",
+                                fontSize = 12.sp,
+                                color = if (backtest.matched) Color(0xFF00A86B) else MiuixTheme.colorScheme.onSurfaceVariantSummary
+                            )
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Button(
+                                    onClick = {
+                                        onAddRule(draft)
+                                        draftRules = draftRules - draft
+                                        aiStatusMsg = "已启用 AI 规则「${draft.name}」"
+                                    }
+                                ) {
+                                    Text(text = "确认启用规则", fontSize = 13.sp)
                                 }
-                            ) {
-                                Text(text = "确认启用规则", fontSize = 13.sp)
-                            }
-                            Button(onClick = { draftRules = draftRules - draft }) {
-                                Text(text = "丢弃", fontSize = 13.sp)
+                                Button(onClick = { draftRules = draftRules - draft }) {
+                                    Text(text = "丢弃", fontSize = 13.sp)
+                                }
                             }
                         }
                     }
@@ -323,13 +394,33 @@ fun RulesAiSection(
 
         // 4. Local Custom / AI Rules List
         SmallTitle(text = "我的本地规则库 (${customRules.size})")
-        Card(modifier = Modifier.fillMaxWidth()) {
+        Card(
+            modifier = Modifier
+                .fillMaxWidth()
+                .animateContentSize(
+                    animationSpec = spring(
+                        dampingRatio = Spring.DampingRatioNoBouncy,
+                        stiffness = Spring.StiffnessMediumLow
+                    )
+                )
+        ) {
             BasicComponent(
                 title = "+ 手动新增一条本地规则",
                 summary = "无需 AI 也能直接添加关键词自动分类规则",
                 onClick = { showManualRuleForm = !showManualRuleForm }
             )
-            if (showManualRuleForm) {
+            AnimatedVisibility(
+                visible = showManualRuleForm,
+                enter = expandVertically(
+                    animationSpec = spring(
+                        dampingRatio = Spring.DampingRatioNoBouncy,
+                        stiffness = Spring.StiffnessMediumLow
+                    )
+                ) + fadeIn(tween(durationMillis = 200, easing = FastOutSlowInEasing)),
+                exit = shrinkVertically(
+                    animationSpec = tween(durationMillis = 200, easing = FastOutSlowInEasing)
+                ) + fadeOut(tween(durationMillis = 150, easing = FastOutSlowInEasing))
+            ) {
                 Column(
                     modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
@@ -461,7 +552,16 @@ fun RulesAiSection(
         } else {
             rawEvents.take(20).forEach { ev ->
                 val isExpanded = expandedEventId == ev.id
-                Card(modifier = Modifier.fillMaxWidth()) {
+                Card(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .animateContentSize(
+                            animationSpec = spring(
+                                dampingRatio = Spring.DampingRatioNoBouncy,
+                                stiffness = Spring.StiffnessMediumLow
+                            )
+                        )
+                ) {
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -495,78 +595,91 @@ fun RulesAiSection(
                             color = MiuixTheme.colorScheme.onSurfaceVariantSummary
                         )
 
-                        if (isExpanded) {
-                            val liveEval = remember(ev.rawText, customRules) {
-                                ruleEngine.evaluateRawBill(ev.source, ev.rawText, customRules)
-                            }
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clip(RoundedCornerShape(10.dp))
-                                    .background(MiuixTheme.colorScheme.surfaceVariant)
-                                    .padding(10.dp)
-                            ) {
-                                Text(
-                                    text = buildString {
-                                        append("最新规则试算：")
-                                        if (liveEval.matched) {
-                                            append("命中 ${liveEval.ruleName} → ${liveEval.recordType.label}「${liveEval.category}」")
-                                        } else {
-                                            append("未命中规则 → ${liveEval.recordType.label}「${liveEval.category}」")
-                                        }
-                                        liveEval.amountCents?.let { append(" · ¥${formatCents(it)}") }
-                                            ?: append(" · 未提取到金额（可弹窗手填）")
-                                    },
-                                    fontSize = 12.sp,
-                                    color = MiuixTheme.colorScheme.onSurface
+                        AnimatedVisibility(
+                            visible = isExpanded,
+                            enter = expandVertically(
+                                animationSpec = spring(
+                                    dampingRatio = Spring.DampingRatioNoBouncy,
+                                    stiffness = Spring.StiffnessMediumLow
                                 )
-                            }
-
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                Button(
-                                    onClick = {
-                                        scope.launch {
-                                            val status = withContext(Dispatchers.IO) {
-                                                val extras = Bundle().apply {
-                                                    putString(BillIngestProvider.KEY_SOURCE, ev.source)
-                                                    putString(BillIngestProvider.KEY_RAW_TEXT, ev.rawText)
-                                                    putBoolean(BillIngestProvider.KEY_BYPASS_DEDUP, true)
-                                                }
-                                                val reply = context.contentResolver.call(
-                                                    BillIngestProvider.CONTENT_URI,
-                                                    BillIngestProvider.METHOD_INGEST_BILL,
-                                                    null,
-                                                    extras
-                                                )
-                                                reply?.getString(BillIngestProvider.KEY_STATUS) ?: "ERROR"
+                            ) + fadeIn(tween(durationMillis = 200, easing = FastOutSlowInEasing)),
+                            exit = shrinkVertically(
+                                animationSpec = tween(durationMillis = 180, easing = FastOutSlowInEasing)
+                            ) + fadeOut(tween(durationMillis = 140, easing = FastOutSlowInEasing))
+                        ) {
+                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                val liveEval = remember(ev.rawText, customRules) {
+                                    ruleEngine.evaluateRawBill(ev.source, ev.rawText, customRules)
+                                }
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .background(MiuixTheme.colorScheme.surfaceVariant)
+                                        .padding(10.dp)
+                                ) {
+                                    Text(
+                                        text = buildString {
+                                            append("最新规则试算：")
+                                            if (liveEval.matched) {
+                                                append("命中 ${liveEval.ruleName} → ${liveEval.recordType.label}「${liveEval.category}」")
+                                            } else {
+                                                append("未命中规则 → ${liveEval.recordType.label}「${liveEval.category}」")
                                             }
-                                            lastDispatchResult = "重新匹配结果：$status"
-                                            onRefreshAll()
-                                        }
-                                    },
-                                    modifier = Modifier.weight(1f)
-                                ) {
-                                    Text(text = "重新匹配规则", fontSize = 12.sp)
+                                            liveEval.amountCents?.let { append(" · ¥${formatCents(it)}") }
+                                                ?: append(" · 未提取到金额（可弹窗手填）")
+                                        },
+                                        fontSize = 12.sp,
+                                        color = MiuixTheme.colorScheme.onSurface
+                                    )
                                 }
-                                Button(
-                                    onClick = {
-                                        testBillInput = ev.rawText
-                                        if (!aiLoading) triggerAiForSample(ev.rawText)
-                                    },
-                                    modifier = Modifier.weight(1f)
+
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                                 ) {
-                                    Text(text = "AI 写规则", fontSize = 12.sp)
-                                }
-                                Button(
-                                    onClick = {
-                                        testBillInput = ev.rawText
-                                        lastDispatchResult = "已填入上方沙盒输入框"
+                                    Button(
+                                        onClick = {
+                                            scope.launch {
+                                                val status = withContext(Dispatchers.IO) {
+                                                    val extras = Bundle().apply {
+                                                        putString(BillIngestProvider.KEY_SOURCE, ev.source)
+                                                        putString(BillIngestProvider.KEY_RAW_TEXT, ev.rawText)
+                                                        putBoolean(BillIngestProvider.KEY_BYPASS_DEDUP, true)
+                                                    }
+                                                    val reply = context.contentResolver.call(
+                                                        BillIngestProvider.CONTENT_URI,
+                                                        BillIngestProvider.METHOD_INGEST_BILL,
+                                                        null,
+                                                        extras
+                                                    )
+                                                    reply?.getString(BillIngestProvider.KEY_STATUS) ?: "ERROR"
+                                                }
+                                                lastDispatchResult = "重新匹配结果：$status"
+                                                onRefreshAll()
+                                            }
+                                        },
+                                        modifier = Modifier.weight(1f)
+                                    ) {
+                                        Text(text = "重新匹配规则", fontSize = 12.sp)
                                     }
-                                ) {
-                                    Text(text = "进沙盒", fontSize = 12.sp)
+                                    Button(
+                                        onClick = {
+                                            testBillInput = ev.rawText
+                                            if (!aiLoading) triggerAiForSample(ev.rawText)
+                                        },
+                                        modifier = Modifier.weight(1f)
+                                    ) {
+                                        Text(text = "AI 写规则", fontSize = 12.sp)
+                                    }
+                                    Button(
+                                        onClick = {
+                                            testBillInput = ev.rawText
+                                            lastDispatchResult = "已填入上方沙盒输入框"
+                                        }
+                                    ) {
+                                        Text(text = "进沙盒", fontSize = 12.sp)
+                                    }
                                 }
                             }
                         }

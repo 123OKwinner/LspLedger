@@ -7,8 +7,23 @@ import android.provider.Settings
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -133,6 +148,7 @@ private fun LspLedgerRootScreen() {
     var selectedTab by remember { mutableIntStateOf(0) }
     var showAddSheet by remember { mutableStateOf(false) }
     var editingItem by remember { mutableStateOf<TransactionItem?>(null) }
+    var sheetSessionKey by remember { mutableIntStateOf(0) }
     var showCategoryManager by remember { mutableStateOf(false) }
     val scrollBehavior = MiuixScrollBehavior()
 
@@ -182,15 +198,22 @@ private fun LspLedgerRootScreen() {
                 NavigationBar {
                     navItems.forEachIndexed { index, item ->
                         val selected = selectedTab == index
-                        val tint = if (selected) {
-                            MiuixTheme.colorScheme.primary
-                        } else {
-                            MiuixTheme.colorScheme.onSurfaceVariantSummary
-                        }
+                        val tint by animateColorAsState(
+                            targetValue = if (selected) {
+                                MiuixTheme.colorScheme.primary
+                            } else {
+                                MiuixTheme.colorScheme.onSurfaceVariantSummary
+                            },
+                            animationSpec = tween(durationMillis = 200, easing = FastOutSlowInEasing),
+                            label = "nav_tint_$index"
+                        )
                         Column(
                             modifier = Modifier
                                 .weight(1f)
-                                .clickable { selectedTab = index }
+                                .clickable(
+                                    interactionSource = remember { MutableInteractionSource() },
+                                    indication = null
+                                ) { selectedTab = index }
                                 .padding(vertical = 8.dp),
                             horizontalAlignment = Alignment.CenterHorizontally,
                             verticalArrangement = Arrangement.spacedBy(3.dp)
@@ -212,8 +235,27 @@ private fun LspLedgerRootScreen() {
                 }
             },
             floatingActionButton = {
-                if (selectedTab == 0) {
-                    FloatingActionButton(onClick = { showAddSheet = true }) {
+                AnimatedVisibility(
+                    visible = selectedTab == 0,
+                    enter = scaleIn(
+                        initialScale = 0.82f,
+                        animationSpec = spring(
+                            dampingRatio = Spring.DampingRatioNoBouncy,
+                            stiffness = Spring.StiffnessMediumLow
+                        )
+                    ) + fadeIn(animationSpec = tween(durationMillis = 180, easing = FastOutSlowInEasing)),
+                    exit = scaleOut(
+                        targetScale = 0.82f,
+                        animationSpec = tween(durationMillis = 160, easing = FastOutSlowInEasing)
+                    ) + fadeOut(animationSpec = tween(durationMillis = 160, easing = FastOutSlowInEasing))
+                ) {
+                    FloatingActionButton(
+                        onClick = {
+                            editingItem = null
+                            sheetSessionKey++
+                            showAddSheet = true
+                        }
+                    ) {
                         Icon(
                             imageVector = Icons.Rounded.Add,
                             contentDescription = "记一笔",
@@ -223,204 +265,226 @@ private fun LspLedgerRootScreen() {
                 }
             }
         ) { innerPadding ->
-            LazyColumn(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .overScrollVertical()
-                    .nestedScroll(scrollBehavior.nestedScrollConnection),
-                contentPadding = PaddingValues(
-                    top = innerPadding.calculateTopPadding() + 8.dp,
-                    bottom = innerPadding.calculateBottomPadding() + 84.dp,
-                    start = 12.dp,
-                    end = 12.dp
-                ),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                when (selectedTab) {
-                    0 -> {
-                        item {
-                            HeroSummaryCard(
-                                monthExpenseCents = monthExpenseCents,
-                                monthIncomeCents = monthIncomeCents,
-                                xposedActive = xposedStatus.active,
-                                txCount = monthTransactions.size
-                            )
+            AnimatedContent(
+                targetState = selectedTab,
+                transitionSpec = {
+                    val direction = if (targetState > initialState) 1 else -1
+                    (slideInHorizontally(
+                        animationSpec = tween(durationMillis = 220, easing = FastOutSlowInEasing),
+                        initialOffsetX = { fullWidth -> direction * (fullWidth / 8) }
+                    ) + fadeIn(
+                        animationSpec = tween(durationMillis = 220, easing = FastOutSlowInEasing)
+                    )).togetherWith(
+                        slideOutHorizontally(
+                            animationSpec = tween(durationMillis = 200, easing = FastOutSlowInEasing),
+                            targetOffsetX = { fullWidth -> -direction * (fullWidth / 8) }
+                        ) + fadeOut(
+                            animationSpec = tween(durationMillis = 180, easing = FastOutSlowInEasing)
+                        )
+                    )
+                },
+                label = "main_tab_content"
+            ) { tab ->
+                LazyColumn(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .overScrollVertical()
+                        .nestedScroll(scrollBehavior.nestedScrollConnection),
+                    contentPadding = PaddingValues(
+                        top = innerPadding.calculateTopPadding() + 8.dp,
+                        bottom = innerPadding.calculateBottomPadding() + 84.dp,
+                        start = 12.dp,
+                        end = 12.dp
+                    ),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    when (tab) {
+                        0 -> {
+                            item {
+                                HeroSummaryCard(
+                                    monthExpenseCents = monthExpenseCents,
+                                    monthIncomeCents = monthIncomeCents,
+                                    xposedActive = xposedStatus.active,
+                                    txCount = monthTransactions.size
+                                )
+                            }
+
+                            item { SmallTitle(text = "最近账单 (${transactions.size})") }
+
+                            if (transactions.isEmpty()) {
+                                item {
+                                    Card(modifier = Modifier.fillMaxWidth()) {
+                                        BasicComponent(
+                                            title = "还没有账单记录",
+                                            summary = "点击右下角「+」手动记一笔，或在微信/支付宝完成交易后自动入账"
+                                        )
+                                    }
+                                }
+                            } else {
+                                items(transactions, key = { it.id }) { item ->
+                                    Box(modifier = Modifier.animateItem()) {
+                                        TransactionRowCard(
+                                            item = item,
+                                            onEdit = {
+                                                editingItem = item
+                                                sheetSessionKey++
+                                                showAddSheet = true
+                                            },
+                                            onDelete = {
+                                                scope.launch { repository.deleteTransaction(item.id) }
+                                            }
+                                        )
+                                    }
+                                }
+                            }
                         }
 
-                        item { SmallTitle(text = "最近账单 (${transactions.size})") }
+                        1 -> {
+                            item {
+                                StatsSection(
+                                    expenseStats = expenseStats,
+                                    incomeStats = incomeStats,
+                                    dailyStats = dailyStats
+                                )
+                            }
+                        }
 
-                        if (transactions.isEmpty()) {
+                        2 -> {
+                            item {
+                                RulesAiSection(
+                                    ruleEngine = ruleEngine,
+                                    aiConfig = aiConfig,
+                                    categories = categories,
+                                    customRules = customRules,
+                                    rawEvents = rawEvents,
+                                    correctionLogs = correctionLogs,
+                                    onSaveAiConfig = { url, model, key ->
+                                        appPrefs.saveAiConfig(url, model, key)
+                                    },
+                                    onAddRule = { rule ->
+                                        scope.launch { repository.addCustomRule(rule) }
+                                    },
+                                    onToggleRule = { id, enabled ->
+                                        scope.launch { repository.toggleCustomRule(id, enabled) }
+                                    },
+                                    onDeleteRule = { id ->
+                                        scope.launch { repository.deleteCustomRule(id) }
+                                    },
+                                    onRefreshAll = {
+                                        scope.launch { repository.refreshAll() }
+                                    }
+                                )
+                            }
+                        }
+
+                        else -> {
+                            item { SmallTitle(text = "LSPosed 模块") }
                             item {
                                 Card(modifier = Modifier.fillMaxWidth()) {
                                     BasicComponent(
-                                        title = "还没有账单记录",
-                                        summary = "点击右下角「+」手动记一笔，或在微信/支付宝完成交易后自动入账"
+                                        title = if (xposedStatus.active) "LSPosed 已激活" else "LSPosed 未激活",
+                                        summary = if (xposedStatus.active) {
+                                            "${xposedStatus.frameworkName} ${xposedStatus.frameworkVersion} · API ${xposedStatus.apiVersion} · 作用域 ${xposedStatus.scopeCount} 个"
+                                        } else {
+                                            "请在 LSPosed 管理器中启用模块并勾选微信 / 支付宝 / 云闪付"
+                                        }
                                     )
                                 }
                             }
-                        } else {
-                            items(transactions, key = { it.id }) { item ->
-                                TransactionRowCard(
-                                    item = item,
-                                    onEdit = { editingItem = item },
-                                    onDelete = {
-                                        scope.launch { repository.deleteTransaction(item.id) }
-                                    }
-                                )
-                            }
-                        }
-                    }
 
-                    1 -> {
-                        item {
-                            StatsSection(
-                                expenseStats = expenseStats,
-                                incomeStats = incomeStats,
-                                dailyStats = dailyStats
-                            )
-                        }
-                    }
-
-                    2 -> {
-                        item {
-                            RulesAiSection(
-                                ruleEngine = ruleEngine,
-                                aiConfig = aiConfig,
-                                categories = categories,
-                                customRules = customRules,
-                                rawEvents = rawEvents,
-                                correctionLogs = correctionLogs,
-                                onSaveAiConfig = { url, model, key ->
-                                    appPrefs.saveAiConfig(url, model, key)
-                                },
-                                onAddRule = { rule ->
-                                    scope.launch { repository.addCustomRule(rule) }
-                                },
-                                onToggleRule = { id, enabled ->
-                                    scope.launch { repository.toggleCustomRule(id, enabled) }
-                                },
-                                onDeleteRule = { id ->
-                                    scope.launch { repository.deleteCustomRule(id) }
-                                },
-                                onRefreshAll = {
-                                    scope.launch { repository.refreshAll() }
+                            item { SmallTitle(text = "自动入账与交互") }
+                            item {
+                                val canOverlay = Settings.canDrawOverlays(context)
+                                Card(modifier = Modifier.fillMaxWidth()) {
+                                    SuperSwitch(
+                                        title = "高置信度静默自动入账",
+                                        summary = "命中置信度 ≥ 85% 时静默入账，低置信度从底部弹出确认卡片",
+                                        checked = silentAutoRecord,
+                                        onCheckedChange = { appPrefs.setSilentAutoRecord(it) }
+                                    )
+                                    SuperArrow(
+                                        title = "悬浮窗权限",
+                                        summary = if (canOverlay) "已授予" else "未授予，点击前往开启",
+                                        onClick = {
+                                            val intent = Intent(
+                                                Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                                                Uri.parse("package:${context.packageName}")
+                                            )
+                                            context.startActivity(intent)
+                                        }
+                                    )
+                                    SuperArrow(
+                                        title = "自定义分类管理",
+                                        summary = "共 ${categories.size} 个分类",
+                                        onClick = { showCategoryManager = true }
+                                    )
                                 }
-                            )
-                        }
-                    }
+                            }
 
-                    else -> {
-                        item { SmallTitle(text = "LSPosed 模块") }
-                        item {
-                            Card(modifier = Modifier.fillMaxWidth()) {
-                                BasicComponent(
-                                    title = if (xposedStatus.active) "LSPosed 已激活" else "LSPosed 未激活",
-                                    summary = if (xposedStatus.active) {
-                                        "${xposedStatus.frameworkName} ${xposedStatus.frameworkVersion} · API ${xposedStatus.apiVersion} · 作用域 ${xposedStatus.scopeCount} 个"
-                                    } else {
-                                        "请在 LSPosed 管理器中启用模块并勾选微信 / 支付宝 / 云闪付"
+                            item {
+                                DataSyncSection(
+                                    repository = repository,
+                                    categories = categories,
+                                    transactions = transactions,
+                                    customRules = customRules,
+                                    webDavConfig = webDavConfig,
+                                    onSaveWebDavConfig = { url, user, pass, encPass ->
+                                        appPrefs.saveWebDavConfig(url, user, pass, encPass)
                                     }
                                 )
                             }
-                        }
-
-                        item { SmallTitle(text = "自动入账与交互") }
-                        item {
-                            val canOverlay = Settings.canDrawOverlays(context)
-                            Card(modifier = Modifier.fillMaxWidth()) {
-                                SuperSwitch(
-                                    title = "高置信度静默自动入账",
-                                    summary = "命中置信度 ≥ 85% 时静默入账，低置信度从底部弹出确认卡片",
-                                    checked = silentAutoRecord,
-                                    onCheckedChange = { appPrefs.setSilentAutoRecord(it) }
-                                )
-                                SuperArrow(
-                                    title = "悬浮窗权限",
-                                    summary = if (canOverlay) "已授予" else "未授予，点击前往开启",
-                                    onClick = {
-                                        val intent = Intent(
-                                            Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
-                                            Uri.parse("package:${context.packageName}")
-                                        )
-                                        context.startActivity(intent)
-                                    }
-                                )
-                                SuperArrow(
-                                    title = "自定义分类管理",
-                                    summary = "共 ${categories.size} 个分类",
-                                    onClick = { showCategoryManager = true }
-                                )
-                            }
-                        }
-
-                        item {
-                            DataSyncSection(
-                                repository = repository,
-                                categories = categories,
-                                transactions = transactions,
-                                customRules = customRules,
-                                webDavConfig = webDavConfig,
-                                onSaveWebDavConfig = { url, user, pass, encPass ->
-                                    appPrefs.saveWebDavConfig(url, user, pass, encPass)
-                                }
-                            )
                         }
                     }
                 }
             }
         }
 
-        if (showAddSheet || editingItem != null) {
-            val targetEdit = editingItem
-            AddRecordOverlay(
-                categories = categories,
-                initialItem = targetEdit,
-                onDismiss = {
-                    showAddSheet = false
-                    editingItem = null
-                },
-                onSave = { type, amountCents, categoryId, tags, note ->
-                    scope.launch {
-                        if (targetEdit == null) {
-                            repository.addTransaction(
-                                type = type,
-                                amountCents = amountCents,
-                                categoryId = categoryId,
-                                tags = tags,
-                                note = note
-                            )
-                        } else {
-                            val newCatName = categories.firstOrNull { it.id == categoryId }?.name
-                            repository.updateTransaction(
-                                id = targetEdit.id,
-                                type = type,
-                                amountCents = amountCents,
-                                categoryId = categoryId,
-                                tags = tags,
-                                note = note,
-                                oldCategoryName = targetEdit.categoryName,
-                                newCategoryName = newCatName
-                            )
-                        }
-                        showAddSheet = false
-                        editingItem = null
+        AddRecordOverlay(
+            visible = showAddSheet,
+            categories = categories,
+            initialItem = editingItem,
+            sessionKey = sheetSessionKey,
+            onDismiss = { showAddSheet = false },
+            onSave = { type, amountCents, categoryId, tags, note ->
+                val targetEdit = editingItem
+                showAddSheet = false
+                scope.launch {
+                    if (targetEdit == null) {
+                        repository.addTransaction(
+                            type = type,
+                            amountCents = amountCents,
+                            categoryId = categoryId,
+                            tags = tags,
+                            note = note
+                        )
+                    } else {
+                        val newCatName = categories.firstOrNull { it.id == categoryId }?.name
+                        repository.updateTransaction(
+                            id = targetEdit.id,
+                            type = type,
+                            amountCents = amountCents,
+                            categoryId = categoryId,
+                            tags = tags,
+                            note = note,
+                            oldCategoryName = targetEdit.categoryName,
+                            newCategoryName = newCatName
+                        )
                     }
                 }
-            )
-        }
+            }
+        )
 
-        if (showCategoryManager) {
-            CategoryManagerOverlay(
-                categories = categories,
-                onDismiss = { showCategoryManager = false },
-                onAddCategory = { name, type, colorHex ->
-                    scope.launch { repository.addCategory(name, type, colorHex) }
-                },
-                onDeleteCategory = { id ->
-                    scope.launch { repository.deleteCategory(id) }
-                }
-            )
-        }
+        CategoryManagerOverlay(
+            visible = showCategoryManager,
+            categories = categories,
+            onDismiss = { showCategoryManager = false },
+            onAddCategory = { name, type, colorHex ->
+                scope.launch { repository.addCategory(name, type, colorHex) }
+            },
+            onDeleteCategory = { id ->
+                scope.launch { repository.deleteCategory(id) }
+            }
+        )
     }
 }
 

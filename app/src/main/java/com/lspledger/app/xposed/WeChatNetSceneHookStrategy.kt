@@ -1,6 +1,7 @@
 package com.lspledger.app.xposed
 
 import android.app.Application
+import android.database.Cursor
 import android.net.Uri
 import android.os.Bundle
 import android.util.Log
@@ -8,17 +9,19 @@ import io.github.libxposed.api.XposedInterface
 import io.github.libxposed.api.XposedModule
 import org.json.JSONObject
 import org.luckypray.dexkit.DexKitBridge
+import java.io.File
 import java.util.concurrent.Executors
 
 /**
- * Obfuscation-proof WeChat Red Packet & Remittance hook using DexKit.
+ * Obfuscation-proof WeChat Red Packet, Remittance, and Contact Resolver hook using DexKit.
  *
- * Forwards the complete raw JSON payload from `onGYNetEnd(int, String, JSONObject)`
- * directly to `BillIngestProvider` without pre-filtering so `raw_events` records the exact data.
+ * Scans the active post-Tinker runtime ClassLoader (with Tinker APK & base APK fallbacks)
+ * so hooks bind to the real classes executed by WeChat even when Tinker hot-patches are active.
  */
 class WeChatNetSceneHookStrategy(
     private val module: XposedModule,
     private val classLoader: ClassLoader,
+    private val application: Application?,
     private val apkPath: String
 ) {
     private val executor = Executors.newSingleThreadExecutor()
@@ -27,72 +30,15 @@ class WeChatNetSceneHookStrategy(
         executor.execute {
             try {
                 System.loadLibrary("dexkit")
-                DexKitBridge.create(apkPath).use { bridge ->
-                    val luckyMethods = bridge.findMethod {
-                        searchPackages("com.tencent.mm.plugin.luckymoney.model")
-                        matcher {
-                            name = "onGYNetEnd"
-                            paramTypes("int", "java.lang.String", "org.json.JSONObject")
-                        }
-                    }
-
-                    val remitMethods = bridge.findMethod {
-                        searchPackages(
-                            "com.tencent.mm.plugin.remittance.model",
-                            "com.tencent.mm.wallet_core.tenpay.model"
-                        )
-                        matcher {
-                            name = "onGYNetEnd"
-                            paramTypes("int", "java.lang.String", "org.json.JSONObject")
-                        }
-                    }
-
-                    var hookedLucky = 0
-                    luckyMethods.forEach { methodData ->
-                        runCatching {
-                            val method = methodData.getMethodInstance(classLoader)
-                            method.isAccessible = true
-                            module.hook(method)
-                                .setExceptionMode(XposedInterface.ExceptionMode.DEFAULT)
-                                .intercept { chain ->
-                                    val res = chain.proceed()
-                                    val json = chain.args.getOrNull(2) as? JSONObject
-                                    if (json != null) {
-                                        val cls = method.declaringClass.simpleName
-                                        val raw = "[WECHAT_LUCKY $cls]\n${json.toString().take(MAX_RAW_LEN)}"
-                                        dispatchToIngest("WECHAT_LUCKY", raw)
-                                    }
-                                    res
-                                }
-                            hookedLucky++
-                        }
-                    }
-
-                    var hookedRemit = 0
-                    remitMethods.forEach { methodData ->
-                        runCatching {
-                            val method = methodData.getMethodInstance(classLoader)
-                            method.isAccessible = true
-                            module.hook(method)
-                                .setExceptionMode(XposedInterface.ExceptionMode.DEFAULT)
-                                .intercept { chain ->
-                                    val res = chain.proceed()
-                                    val json = chain.args.getOrNull(2) as? JSONObject
-                                    if (json != null) {
-                                        val cls = method.declaringClass.simpleName
-                                        val raw = "[WECHAT_REMIT $cls]\n${json.toString().take(MAX_RAW_LEN)}"
-                                        dispatchToIngest("WECHAT_REMIT", raw)
-                                    }
-                                    res
-                                }
-                            hookedRemit++
-                        }
-                    }
+                openBridge().use { bridge ->
+                    val hookedLucky = hookLuckyMoney(bridge)
+                    val hookedRemit = hookRemittance(bridge)
+                    val hookedUser = hookWechatUser(bridge)
 
                     module.log(
                         Log.INFO,
                         TAG,
-                        "event=wechat_dexkit_hooked lucky=$hookedLucky remit=$hookedRemit"
+                        "event=wechat_dexkit_hooked lucky=$hookedLucky remit=$hookedRemit user=$hookedUser dexNum=${bridge.getDexNum()}"
                     )
                 }
             } catch (t: Throwable) {
@@ -101,8 +47,247 @@ class WeChatNetSceneHookStrategy(
         }
     }
 
+    private fun openBridge(): DexKitBridge {
+        runCatching {
+            val bridge = DexKitBridge.create(classLoader, true)
+            module.log(Log.INFO, TAG, "event=dexkit_opened mode=classloader_mem dexNum=${bridge.getDexNum()}")
+            return bridge
+        }.onFailure {
+            module.log(Log.WARN, TAG, "event=dexkit_classloader_mem_failed msg=${it.message}")
+        }
+
+        runCatching {
+            val bridge = DexKitBridge.create(classLoader, false)
+            module.log(Log.INFO, TAG, "event=dexkit_opened mode=classloader_path dexNum=${bridge.getDexNum()}")
+            return bridge
+        }.onFailure {
+            module.log(Log.WARN, TAG, "event=dexkit_classloader_path_failed msg=${it.message}")
+        }
+
+        val tinkerDex = findActiveTinkerDexPath()
+        if (tinkerDex != null) {
+            runCatching {
+                val bridge = DexKitBridge.create(tinkerDex)
+                module.log(Log.INFO, TAG, "event=dexkit_opened mode=tinker_dex path=$tinkerDex dexNum=${bridge.getDexNum()}")
+                return bridge
+            }.onFailure {
+                module.log(Log.WARN, TAG, "event=dexkit_tinker_dex_failed msg=${it.message}")
+            }
+        }
+
+        val bridge = DexKitBridge.create(apkPath)
+        module.log(Log.INFO, TAG, "event=dexkit_opened mode=base_apk dexNum=${bridge.getDexNum()}")
+        return bridge
+    }
+
+    private fun findActiveTinkerDexPath(): String? {
+        val dataDir = application?.dataDir ?: return null
+        val tinkerDir = File(dataDir, "tinker")
+        if (!tinkerDir.isDirectory) return null
+        return tinkerDir.listFiles()
+            ?.filter { it.isDirectory && it.name.startsWith("patch-") }
+            ?.sortedByDescending { it.lastModified() }
+            ?.map { File(it, "dex/tinker_classN.apk") }
+            ?.firstOrNull { it.isFile && it.canRead() }
+            ?.absolutePath
+    }
+
+    private fun hookLuckyMoney(bridge: DexKitBridge): Int {
+        val luckyMethods = bridge.findMethod {
+            searchPackages("com.tencent.mm.plugin.luckymoney.model")
+            matcher {
+                name = "onGYNetEnd"
+                paramTypes("int", "java.lang.String", "org.json.JSONObject")
+            }
+        }
+
+        var count = 0
+        luckyMethods.forEach { methodData ->
+            runCatching {
+                val method = methodData.getMethodInstance(classLoader)
+                method.isAccessible = true
+                module.hook(method)
+                    .setExceptionMode(XposedInterface.ExceptionMode.DEFAULT)
+                    .intercept { chain ->
+                        try {
+                            val json = chain.args.getOrNull(2) as? JSONObject
+                            if (json != null && json.length() > 0) {
+                                val cls = method.declaringClass.simpleName
+                                val raw = formatLuckyPayload(cls, json)
+                                module.log(Log.INFO, TAG, "event=wechat_lucky_hit cls=$cls len=${raw.length}")
+                                dispatchToIngest("WECHAT_LUCKY", raw)
+                            }
+                        } catch (t: Throwable) {
+                            module.log(Log.WARN, TAG, "event=wechat_lucky_inspect_error", t)
+                        }
+                        chain.proceed()
+                    }
+                count++
+            }
+        }
+        return count
+    }
+
+    private fun hookRemittance(bridge: DexKitBridge): Int {
+        val remitMethods = bridge.findMethod {
+            searchPackages(
+                "com.tencent.mm.plugin.remittance.model",
+                "com.tencent.mm.wallet_core.tenpay.model"
+            )
+            matcher {
+                name = "onGYNetEnd"
+                paramTypes("int", "java.lang.String", "org.json.JSONObject")
+            }
+        }
+
+        var count = 0
+        remitMethods.forEach { methodData ->
+            runCatching {
+                val method = methodData.getMethodInstance(classLoader)
+                method.isAccessible = true
+                module.hook(method)
+                    .setExceptionMode(XposedInterface.ExceptionMode.DEFAULT)
+                    .intercept { chain ->
+                        try {
+                            val json = chain.args.getOrNull(2) as? JSONObject
+                            if (json != null && json.length() > 0) {
+                                val cls = method.declaringClass.simpleName
+                                val raw = formatRemitPayload(cls, json)
+                                module.log(Log.INFO, TAG, "event=wechat_remit_hit cls=$cls len=${raw.length}")
+                                dispatchToIngest("WECHAT_REMIT", raw)
+                            }
+                        } catch (t: Throwable) {
+                            module.log(Log.WARN, TAG, "event=wechat_remit_inspect_error", t)
+                        }
+                        chain.proceed()
+                    }
+                count++
+            }
+        }
+        return count
+    }
+
+    private fun hookWechatUser(bridge: DexKitBridge): Int {
+        val userClasses = bridge.findClass {
+            matcher {
+                fields {
+                    add {
+                        name = "field_conRemark"
+                        type = "java.lang.String"
+                    }
+                    add {
+                        name = "field_nickname"
+                        type = "java.lang.String"
+                    }
+                    add {
+                        name = "field_username"
+                        type = "java.lang.String"
+                    }
+                }
+                methods {
+                    add {
+                        name = "convertFrom"
+                        paramTypes("android.database.Cursor")
+                    }
+                }
+            }
+        }
+
+        var count = 0
+        userClasses.forEach { classData ->
+            runCatching {
+                val clazz = classData.getInstance(classLoader)
+                val method = clazz.getDeclaredMethod("convertFrom", Cursor::class.java)
+                val remarkField = findFieldHierarchy(clazz, "field_conRemark")
+                val nicknameField = findFieldHierarchy(clazz, "field_nickname")
+                val usernameField = findFieldHierarchy(clazz, "field_username")
+                method.isAccessible = true
+
+                module.hook(method)
+                    .setExceptionMode(XposedInterface.ExceptionMode.DEFAULT)
+                    .intercept { chain ->
+                        val res = chain.proceed()
+                        try {
+                            val obj = chain.thisObject
+                            if (obj != null) {
+                                val remark = remarkField?.get(obj) as? String
+                                val nickname = nicknameField?.get(obj) as? String
+                                val username = usernameField?.get(obj) as? String
+                                WeChatRuntimeCache.putUser(username, nickname, remark)
+                            }
+                        } catch (_: Throwable) {
+                        }
+                        res
+                    }
+                count++
+            }
+        }
+        return count
+    }
+
+    private fun formatLuckyPayload(cls: String, json: JSONObject): String {
+        val sendUser = WeChatRuntimeCache.resolveUser(json.optString("sendUserName"))
+        val isSender = json.optInt("isSender", -1)
+        val changeWording = json.optString("changeWording")
+        val wishing = json.optString("wishing")
+        val direction = when {
+            isSender == 0 || changeWording.contains("已存入零钱") -> "收到红包 已存入零钱"
+            isSender == 1 -> "发出红包"
+            else -> "微信红包"
+        }
+        return buildString {
+            append("[WECHAT_LUCKY $cls")
+            if (sendUser.isNotEmpty()) append(" user=$sendUser")
+            append("]\n")
+            append(direction)
+            if (sendUser.isNotEmpty()) append(" | 来自:$sendUser")
+            if (wishing.isNotEmpty()) append(" | $wishing")
+            append("\n")
+            append(json.toString().take(MAX_RAW_LEN))
+        }
+    }
+
+    private fun formatRemitPayload(cls: String, json: JSONObject): String {
+        val hasIsPayer = json.has("is_payer")
+        val isPayer = json.optBoolean("is_payer", false)
+        val statusName = json.optString("trans_status_name")
+        val rawName = if (isPayer) json.optString("receiver_name") else json.optString("payer_name")
+        val chatUser = WeChatRuntimeCache.resolveUser(rawName)
+        val payTools = WeChatRuntimeCache.getPayTools()
+        val direction = when {
+            !hasIsPayer -> "微信转账"
+            isPayer -> "微信转账转出"
+            else -> "微信转账已收款"
+        }
+        return buildString {
+            append("[WECHAT_REMIT $cls")
+            if (chatUser.isNotEmpty()) append(" user=$chatUser")
+            if (payTools.isNotEmpty()) append(" payTools=$payTools")
+            append("]\n")
+            append(direction)
+            if (statusName.isNotEmpty()) append(" | $statusName")
+            if (chatUser.isNotEmpty()) append(" | 对方:$chatUser")
+            if (payTools.isNotEmpty()) append(" | 方式:$payTools")
+            append("\n")
+            append(json.toString().take(MAX_RAW_LEN))
+        }
+    }
+
+    private fun findFieldHierarchy(clazz: Class<*>, fieldName: String): java.lang.reflect.Field? {
+        var cur: Class<*>? = clazz
+        while (cur != null && cur != Any::class.java) {
+            val field = runCatching { cur.getDeclaredField(fieldName) }.getOrNull()
+            if (field != null) {
+                field.isAccessible = true
+                return field
+            }
+            cur = cur.superclass
+        }
+        return null
+    }
+
     private fun dispatchToIngest(source: String, rawText: String) {
-        val app = resolveCurrentApplication() ?: return
+        val app = application ?: resolveCurrentApplication() ?: return
         executor.execute {
             try {
                 val bundle = Bundle().apply {
@@ -131,7 +316,7 @@ class WeChatNetSceneHookStrategy(
 
     private companion object {
         const val TAG = "LspLedgerXposed"
-        const val MAX_RAW_LEN = 1800
+        const val MAX_RAW_LEN = 6000
         val INGEST_URI: Uri = Uri.parse("content://com.lspledger.app.ingest")
     }
 }

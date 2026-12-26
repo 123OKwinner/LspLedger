@@ -14,6 +14,7 @@ import android.util.TypedValue
 import android.view.Gravity
 import android.view.View
 import android.view.WindowManager
+import android.view.animation.PathInterpolator
 import android.widget.EditText
 import android.widget.HorizontalScrollView
 import android.widget.LinearLayout
@@ -34,6 +35,8 @@ class FloatingConfirmService : Service() {
 
     private var windowManager: WindowManager? = null
     private var overlayView: View? = null
+    private var isDismissing: Boolean = false
+    private val hyperOsOutInterpolator = PathInterpolator(0.2f, 0.9f, 0.2f, 1.0f)
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -247,8 +250,7 @@ class FloatingConfirmService : Service() {
                 rightMargin = dp(10)
             }
             setOnClickListener {
-                removeCurrentOverlay()
-                stopSelf()
+                dismissOverlayWithAnimation()
             }
         }
 
@@ -296,8 +298,7 @@ class FloatingConfirmService : Service() {
                     "已入账：$chosenName $prefix¥${formatCents(finalCents)}",
                     Toast.LENGTH_SHORT
                 ).show()
-                removeCurrentOverlay()
-                stopSelf()
+                dismissOverlayWithAnimation()
             }
         }
 
@@ -320,28 +321,53 @@ class FloatingConfirmService : Service() {
         }
 
         try {
+            isDismissing = false
             outerWrapper.alpha = 0f
-            outerWrapper.translationY = dp(64).toFloat()
+            outerWrapper.translationY = dp(80).toFloat()
             wm.addView(outerWrapper, params)
             overlayView = outerWrapper
             outerWrapper.animate()
                 .alpha(1f)
                 .translationY(0f)
-                .setDuration(220L)
+                .setDuration(280L)
+                .setInterpolator(hyperOsOutInterpolator)
                 .start()
         } catch (_: Throwable) {
             stopSelf()
         }
     }
 
+    private fun dismissOverlayWithAnimation() {
+        if (isDismissing) return
+        val view = overlayView
+        if (view == null) {
+            stopSelf()
+            return
+        }
+        isDismissing = true
+        view.animate().cancel()
+        view.animate()
+            .alpha(0f)
+            .translationY(dp(80).toFloat())
+            .setDuration(200L)
+            .setInterpolator(hyperOsOutInterpolator)
+            .withEndAction {
+                removeCurrentOverlay()
+                stopSelf()
+            }
+            .start()
+    }
+
     private fun removeCurrentOverlay() {
         val view = overlayView ?: return
+        view.animate().cancel()
         try {
             windowManager?.removeView(view)
         } catch (_: Throwable) {
             // ignore
         }
         overlayView = null
+        isDismissing = false
     }
 
     override fun onDestroy() {
