@@ -58,6 +58,7 @@ import com.lspledger.app.data.TransactionItem
 import com.lspledger.app.data.formatCents
 import top.yukonga.miuix.kmp.basic.Button
 import top.yukonga.miuix.kmp.basic.Card
+import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextField
 import top.yukonga.miuix.kmp.theme.MiuixTheme
@@ -228,11 +229,11 @@ fun AddRecordOverlay(
                                     .padding(horizontal = 12.dp, vertical = 8.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(8.dp)
-                                        .clip(CircleShape)
-                                        .background(catColor)
+                                Icon(
+                                    imageVector = CategoryIcons.resolve(cat.iconKey, cat.name),
+                                    contentDescription = cat.name,
+                                    tint = catColor,
+                                    modifier = Modifier.size(16.dp)
                                 )
                                 Spacer(modifier = Modifier.width(6.dp))
                                 Text(

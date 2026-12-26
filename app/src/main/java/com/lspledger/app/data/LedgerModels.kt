@@ -15,6 +15,7 @@ data class CategoryEntity(
     val name: String,
     val type: RecordType,
     val colorHex: String,
+    val iconKey: String = "category",
     val sortOrder: Int = 0
 )
 
@@ -25,6 +26,7 @@ data class TransactionItem(
     val categoryId: Long,
     val categoryName: String,
     val categoryColorHex: String,
+    val categoryIconKey: String = "category",
     val tags: List<String> = emptyList(),
     val note: String = "",
     val source: String = "MANUAL",
@@ -35,6 +37,7 @@ data class CategoryStat(
     val categoryId: Long,
     val categoryName: String,
     val colorHex: String,
+    val iconKey: String = "category",
     val totalCents: Long,
     val count: Int,
     val ratio: Float

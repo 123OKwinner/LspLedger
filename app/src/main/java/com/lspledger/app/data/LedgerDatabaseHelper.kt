@@ -31,6 +31,7 @@ class LedgerDatabaseHelper(context: Context) : SQLiteOpenHelper(
                 name TEXT NOT NULL,
                 type TEXT NOT NULL,
                 color_hex TEXT NOT NULL,
+                icon_key TEXT NOT NULL DEFAULT 'category',
                 sort_order INTEGER NOT NULL DEFAULT 0
             )
             """.trimIndent()
@@ -81,6 +82,34 @@ class LedgerDatabaseHelper(context: Context) : SQLiteOpenHelper(
         if (oldVersion < 3) {
             createCustomRulesTable(db)
         }
+        if (oldVersion < 4) {
+            runCatching {
+                db.execSQL("ALTER TABLE categories ADD COLUMN icon_key TEXT NOT NULL DEFAULT 'category'")
+            }
+            backfillDefaultCategoryIcons(db)
+        }
+    }
+
+    private fun backfillDefaultCategoryIcons(db: SQLiteDatabase) {
+        val mapping = mapOf(
+            "餐饮" to "restaurant",
+            "交通" to "transit",
+            "购物" to "shopping",
+            "居住" to "home",
+            "娱乐" to "entertainment",
+            "医疗" to "medical",
+            "学习" to "study",
+            "其他支出" to "other_expense",
+            "工资" to "salary",
+            "奖金" to "bonus",
+            "理财" to "invest",
+            "红包" to "redpacket",
+            "其他收入" to "savings"
+        )
+        mapping.forEach { (name, iconKey) ->
+            val cv = ContentValues().apply { put("icon_key", iconKey) }
+            db.update("categories", cv, "name = ?", arrayOf(name))
+        }
     }
 
     private fun createCustomRulesTable(db: SQLiteDatabase) {
@@ -122,27 +151,35 @@ class LedgerDatabaseHelper(context: Context) : SQLiteOpenHelper(
         db.execSQL("CREATE INDEX IF NOT EXISTS idx_raw_created_at ON raw_events(created_at DESC)")
     }
 
+    private data class DefaultCat(
+        val name: String,
+        val type: RecordType,
+        val colorHex: String,
+        val iconKey: String
+    )
+
     private fun seedDefaultCategories(db: SQLiteDatabase) {
         val defaults = listOf(
-            Triple("餐饮", RecordType.EXPENSE, "#FF6B6B"),
-            Triple("交通", RecordType.EXPENSE, "#4D96FF"),
-            Triple("购物", RecordType.EXPENSE, "#FF9F43"),
-            Triple("居住", RecordType.EXPENSE, "#6C5CE7"),
-            Triple("娱乐", RecordType.EXPENSE, "#00B894"),
-            Triple("医疗", RecordType.EXPENSE, "#E84393"),
-            Triple("学习", RecordType.EXPENSE, "#0984E3"),
-            Triple("其他支出", RecordType.EXPENSE, "#636E72"),
-            Triple("工资", RecordType.INCOME, "#00B894"),
-            Triple("奖金", RecordType.INCOME, "#00CEC9"),
-            Triple("理财", RecordType.INCOME, "#0984E3"),
-            Triple("红包", RecordType.INCOME, "#FF7675"),
-            Triple("其他收入", RecordType.INCOME, "#636E72")
+            DefaultCat("餐饮", RecordType.EXPENSE, "#FF6B6B", "restaurant"),
+            DefaultCat("交通", RecordType.EXPENSE, "#4D96FF", "transit"),
+            DefaultCat("购物", RecordType.EXPENSE, "#FF9F43", "shopping"),
+            DefaultCat("居住", RecordType.EXPENSE, "#6C5CE7", "home"),
+            DefaultCat("娱乐", RecordType.EXPENSE, "#00B894", "entertainment"),
+            DefaultCat("医疗", RecordType.EXPENSE, "#E84393", "medical"),
+            DefaultCat("学习", RecordType.EXPENSE, "#0984E3", "study"),
+            DefaultCat("其他支出", RecordType.EXPENSE, "#636E72", "other_expense"),
+            DefaultCat("工资", RecordType.INCOME, "#00B894", "salary"),
+            DefaultCat("奖金", RecordType.INCOME, "#00CEC9", "bonus"),
+            DefaultCat("理财", RecordType.INCOME, "#0984E3", "invest"),
+            DefaultCat("红包", RecordType.INCOME, "#FF7675", "redpacket"),
+            DefaultCat("其他收入", RecordType.INCOME, "#636E72", "savings")
         )
-        defaults.forEachIndexed { index, (name, type, color) ->
+        defaults.forEachIndexed { index, cat ->
             val values = ContentValues().apply {
-                put("name", name)
-                put("type", type.dbValue)
-                put("color_hex", color)
+                put("name", cat.name)
+                put("type", cat.type.dbValue)
+                put("color_hex", cat.colorHex)
+                put("icon_key", cat.iconKey)
                 put("sort_order", index)
             }
             db.insert("categories", null, values)
@@ -151,6 +188,6 @@ class LedgerDatabaseHelper(context: Context) : SQLiteOpenHelper(
 
     companion object {
         const val DB_NAME = "lspledger.db"
-        const val DB_VERSION = 3
+        const val DB_VERSION = 4
     }
 }

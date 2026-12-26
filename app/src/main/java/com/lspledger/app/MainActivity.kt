@@ -7,8 +7,8 @@ import android.provider.Settings
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
-import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.Crossfade
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.Spring
@@ -18,9 +18,6 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
-import androidx.compose.animation.slideInHorizontally
-import androidx.compose.animation.slideOutHorizontally
-import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -41,11 +38,11 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ReceiptLong
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.DonutLarge
-import androidx.compose.material.icons.rounded.ReceiptLong
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -73,6 +70,7 @@ import com.lspledger.app.data.TransactionItem
 import com.lspledger.app.data.formatCents
 import com.lspledger.app.engine.LocalKotlinRuleEngine
 import com.lspledger.app.ui.AddRecordOverlay
+import com.lspledger.app.ui.CategoryIcons
 import com.lspledger.app.ui.CategoryManagerOverlay
 import com.lspledger.app.ui.DataSyncSection
 import com.lspledger.app.ui.LspLedgerTheme
@@ -129,6 +127,8 @@ private fun LspLedgerRootScreen() {
     val xposedStatus by LspLedgerApp.xposedStatus.collectAsState()
     val ruleEngine = remember { LocalKotlinRuleEngine() }
 
+    var canOverlay by remember { mutableStateOf(Settings.canDrawOverlays(context)) }
+
     LaunchedEffect(Unit) {
         repository.refreshAll()
         LedgerEventBus.changes.collect {
@@ -138,7 +138,7 @@ private fun LspLedgerRootScreen() {
 
     val navItems = remember {
         listOf(
-            NavigationItem("账单", Icons.Rounded.ReceiptLong),
+            NavigationItem("账单", Icons.AutoMirrored.Rounded.ReceiptLong),
             NavigationItem("统计", Icons.Rounded.DonutLarge),
             NavigationItem("规则 AI", Icons.Rounded.AutoAwesome),
             NavigationItem("设置", Icons.Rounded.Settings)
@@ -148,9 +148,16 @@ private fun LspLedgerRootScreen() {
     var selectedTab by remember { mutableIntStateOf(0) }
     var showAddSheet by remember { mutableStateOf(false) }
     var editingItem by remember { mutableStateOf<TransactionItem?>(null) }
+    var lastSheetItem by remember { mutableStateOf<TransactionItem?>(null) }
     var sheetSessionKey by remember { mutableIntStateOf(0) }
     var showCategoryManager by remember { mutableStateOf(false) }
     val scrollBehavior = MiuixScrollBehavior()
+
+    LaunchedEffect(selectedTab) {
+        if (selectedTab == 3) {
+            canOverlay = Settings.canDrawOverlays(context)
+        }
+    }
 
     val monthBounds = remember {
         Calendar.getInstance().apply {
@@ -171,14 +178,11 @@ private fun LspLedgerRootScreen() {
     val monthIncomeCents = remember(monthTransactions) {
         monthTransactions.filter { it.type == RecordType.INCOME }.sumOf { it.amountCents }
     }
-    val expenseStats = remember(transactions) {
-        repository.computeCategoryStats(transactions, RecordType.EXPENSE)
-    }
-    val incomeStats = remember(transactions) {
-        repository.computeCategoryStats(transactions, RecordType.INCOME)
-    }
-    val dailyStats = remember(transactions) {
+    val daily7Stats = remember(transactions) {
         repository.computeLast7DaysStats(transactions)
+    }
+    val daily30Stats = remember(transactions) {
+        repository.computeLast30DaysStats(transactions)
     }
 
     Box(modifier = Modifier.fillMaxSize()) {
@@ -204,16 +208,17 @@ private fun LspLedgerRootScreen() {
                             } else {
                                 MiuixTheme.colorScheme.onSurfaceVariantSummary
                             },
-                            animationSpec = tween(durationMillis = 200, easing = FastOutSlowInEasing),
-                            label = "nav_tint_$index"
+                            animationSpec = tween(140, easing = FastOutSlowInEasing),
+                            label = "navTint"
                         )
                         Column(
                             modifier = Modifier
                                 .weight(1f)
                                 .clickable(
                                     interactionSource = remember { MutableInteractionSource() },
-                                    indication = null
-                                ) { selectedTab = index }
+                                    indication = null,
+                                    onClick = { selectedTab = index }
+                                )
                                 .padding(vertical = 8.dp),
                             horizontalAlignment = Alignment.CenterHorizontally,
                             verticalArrangement = Arrangement.spacedBy(3.dp)
@@ -237,21 +242,19 @@ private fun LspLedgerRootScreen() {
             floatingActionButton = {
                 AnimatedVisibility(
                     visible = selectedTab == 0,
-                    enter = scaleIn(
-                        initialScale = 0.82f,
+                    enter = fadeIn(tween(150)) + scaleIn(
+                        initialScale = 0.85f,
                         animationSpec = spring(
                             dampingRatio = Spring.DampingRatioNoBouncy,
-                            stiffness = Spring.StiffnessMediumLow
+                            stiffness = Spring.StiffnessMedium
                         )
-                    ) + fadeIn(animationSpec = tween(durationMillis = 180, easing = FastOutSlowInEasing)),
-                    exit = scaleOut(
-                        targetScale = 0.82f,
-                        animationSpec = tween(durationMillis = 160, easing = FastOutSlowInEasing)
-                    ) + fadeOut(animationSpec = tween(durationMillis = 160, easing = FastOutSlowInEasing))
+                    ),
+                    exit = fadeOut(tween(120)) + scaleOut(targetScale = 0.85f)
                 ) {
                     FloatingActionButton(
                         onClick = {
                             editingItem = null
+                            lastSheetItem = null
                             sheetSessionKey++
                             showAddSheet = true
                         }
@@ -265,42 +268,31 @@ private fun LspLedgerRootScreen() {
                 }
             }
         ) { innerPadding ->
-            AnimatedContent(
+            val listPadding = PaddingValues(
+                top = innerPadding.calculateTopPadding() + 8.dp,
+                bottom = innerPadding.calculateBottomPadding() + 84.dp,
+                start = 12.dp,
+                end = 12.dp
+            )
+
+            // Lightweight Crossfade avoids tearing down nested scroll containers mid-slide (zero jank)
+            Crossfade(
                 targetState = selectedTab,
-                transitionSpec = {
-                    val direction = if (targetState > initialState) 1 else -1
-                    (slideInHorizontally(
-                        animationSpec = tween(durationMillis = 220, easing = FastOutSlowInEasing),
-                        initialOffsetX = { fullWidth -> direction * (fullWidth / 8) }
-                    ) + fadeIn(
-                        animationSpec = tween(durationMillis = 220, easing = FastOutSlowInEasing)
-                    )).togetherWith(
-                        slideOutHorizontally(
-                            animationSpec = tween(durationMillis = 200, easing = FastOutSlowInEasing),
-                            targetOffsetX = { fullWidth -> -direction * (fullWidth / 8) }
-                        ) + fadeOut(
-                            animationSpec = tween(durationMillis = 180, easing = FastOutSlowInEasing)
-                        )
-                    )
-                },
-                label = "main_tab_content"
+                animationSpec = tween(140, easing = FastOutSlowInEasing),
+                label = "tabCrossfade",
+                modifier = Modifier.fillMaxSize()
             ) { tab ->
                 LazyColumn(
                     modifier = Modifier
                         .fillMaxSize()
                         .overScrollVertical()
                         .nestedScroll(scrollBehavior.nestedScrollConnection),
-                    contentPadding = PaddingValues(
-                        top = innerPadding.calculateTopPadding() + 8.dp,
-                        bottom = innerPadding.calculateBottomPadding() + 84.dp,
-                        start = 12.dp,
-                        end = 12.dp
-                    ),
+                    contentPadding = listPadding,
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     when (tab) {
                         0 -> {
-                            item {
+                            item(key = "hero") {
                                 HeroSummaryCard(
                                     monthExpenseCents = monthExpenseCents,
                                     monthIncomeCents = monthIncomeCents,
@@ -309,10 +301,10 @@ private fun LspLedgerRootScreen() {
                                 )
                             }
 
-                            item { SmallTitle(text = "最近账单 (${transactions.size})") }
+                            item(key = "tx_title") { SmallTitle(text = "最近账单 (${transactions.size})") }
 
                             if (transactions.isEmpty()) {
-                                item {
+                                item(key = "tx_empty") {
                                     Card(modifier = Modifier.fillMaxWidth()) {
                                         BasicComponent(
                                             title = "还没有账单记录",
@@ -322,35 +314,35 @@ private fun LspLedgerRootScreen() {
                                 }
                             } else {
                                 items(transactions, key = { it.id }) { item ->
-                                    Box(modifier = Modifier.animateItem()) {
-                                        TransactionRowCard(
-                                            item = item,
-                                            onEdit = {
-                                                editingItem = item
-                                                sheetSessionKey++
-                                                showAddSheet = true
-                                            },
-                                            onDelete = {
-                                                scope.launch { repository.deleteTransaction(item.id) }
-                                            }
-                                        )
-                                    }
+                                    TransactionRowCard(
+                                        item = item,
+                                        onEdit = {
+                                            editingItem = item
+                                            lastSheetItem = item
+                                            sheetSessionKey++
+                                            showAddSheet = false
+                                        },
+                                        onDelete = {
+                                            scope.launch { repository.deleteTransaction(item.id) }
+                                        }
+                                    )
                                 }
                             }
                         }
 
                         1 -> {
-                            item {
+                            item(key = "stats") {
                                 StatsSection(
-                                    expenseStats = expenseStats,
-                                    incomeStats = incomeStats,
-                                    dailyStats = dailyStats
+                                    repository = repository,
+                                    transactions = transactions,
+                                    daily7Stats = daily7Stats,
+                                    daily30Stats = daily30Stats
                                 )
                             }
                         }
 
                         2 -> {
-                            item {
+                            item(key = "rules_ai") {
                                 RulesAiSection(
                                     ruleEngine = ruleEngine,
                                     aiConfig = aiConfig,
@@ -378,8 +370,8 @@ private fun LspLedgerRootScreen() {
                         }
 
                         else -> {
-                            item { SmallTitle(text = "LSPosed 模块") }
-                            item {
+                            item(key = "lsposed_title") { SmallTitle(text = "LSPosed 模块") }
+                            item(key = "lsposed_card") {
                                 Card(modifier = Modifier.fillMaxWidth()) {
                                     BasicComponent(
                                         title = if (xposedStatus.active) "LSPosed 已激活" else "LSPosed 未激活",
@@ -392,9 +384,8 @@ private fun LspLedgerRootScreen() {
                                 }
                             }
 
-                            item { SmallTitle(text = "自动入账与交互") }
-                            item {
-                                val canOverlay = Settings.canDrawOverlays(context)
+                            item(key = "auto_title") { SmallTitle(text = "自动入账与交互") }
+                            item(key = "auto_card") {
                                 Card(modifier = Modifier.fillMaxWidth()) {
                                     SuperSwitch(
                                         title = "高置信度静默自动入账",
@@ -414,14 +405,14 @@ private fun LspLedgerRootScreen() {
                                         }
                                     )
                                     SuperArrow(
-                                        title = "自定义分类管理",
-                                        summary = "共 ${categories.size} 个分类",
+                                        title = "自定义分类与图标管理",
+                                        summary = "共 ${categories.size} 个分类，支持增删改与自定义矢量图标",
                                         onClick = { showCategoryManager = true }
                                     )
                                 }
                             }
 
-                            item {
+                            item(key = "data_sync") {
                                 DataSyncSection(
                                     repository = repository,
                                     categories = categories,
@@ -439,15 +430,18 @@ private fun LspLedgerRootScreen() {
             }
         }
 
+        val sheetVisible = showAddSheet || editingItem != null
         AddRecordOverlay(
-            visible = showAddSheet,
-            categories = categories,
-            initialItem = editingItem,
+            visible = sheetVisible,
             sessionKey = sheetSessionKey,
-            onDismiss = { showAddSheet = false },
+            categories = categories,
+            initialItem = lastSheetItem,
+            onDismiss = {
+                showAddSheet = false
+                editingItem = null
+            },
             onSave = { type, amountCents, categoryId, tags, note ->
                 val targetEdit = editingItem
-                showAddSheet = false
                 scope.launch {
                     if (targetEdit == null) {
                         repository.addTransaction(
@@ -470,6 +464,8 @@ private fun LspLedgerRootScreen() {
                             newCategoryName = newCatName
                         )
                     }
+                    showAddSheet = false
+                    editingItem = null
                 }
             }
         )
@@ -478,8 +474,11 @@ private fun LspLedgerRootScreen() {
             visible = showCategoryManager,
             categories = categories,
             onDismiss = { showCategoryManager = false },
-            onAddCategory = { name, type, colorHex ->
-                scope.launch { repository.addCategory(name, type, colorHex) }
+            onAddCategory = { name, type, colorHex, iconKey ->
+                scope.launch { repository.addCategory(name, type, colorHex, iconKey) }
+            },
+            onUpdateCategory = { id, name, colorHex, iconKey ->
+                scope.launch { repository.updateCategory(id, name, colorHex, iconKey) }
             },
             onDeleteCategory = { id ->
                 scope.launch { repository.deleteCategory(id) }
@@ -604,16 +603,16 @@ private fun TransactionRowCard(
             ) {
                 Box(
                     modifier = Modifier
-                        .size(40.dp)
-                        .clip(RoundedCornerShape(12.dp))
+                        .size(42.dp)
+                        .clip(RoundedCornerShape(13.dp))
                         .background(badgeColor.copy(alpha = 0.16f)),
                     contentAlignment = Alignment.Center
                 ) {
-                    Text(
-                        text = item.categoryName.take(1),
-                        fontSize = 16.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = badgeColor
+                    Icon(
+                        imageVector = CategoryIcons.resolve(item.categoryIconKey, item.categoryName),
+                        contentDescription = item.categoryName,
+                        tint = badgeColor,
+                        modifier = Modifier.size(21.dp)
                     )
                 }
                 Spacer(modifier = Modifier.width(12.dp))

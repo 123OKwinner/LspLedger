@@ -239,7 +239,8 @@ class LedgerRepository(context: Context) {
     suspend fun addCategory(
         name: String,
         type: RecordType,
-        colorHex: String
+        colorHex: String,
+        iconKey: String = "category"
     ): Boolean = withContext(Dispatchers.IO) {
         val trimmed = name.trim()
         if (trimmed.isEmpty()) return@withContext false
@@ -248,11 +249,32 @@ class LedgerRepository(context: Context) {
             put("name", trimmed)
             put("type", type.dbValue)
             put("color_hex", colorHex)
+            put("icon_key", iconKey)
             put("sort_order", _categories.value.size)
         }
         val rowId = db.insert("categories", null, values)
         _categories.value = queryCategories()
         rowId > 0
+    }
+
+    suspend fun updateCategory(
+        id: Long,
+        name: String,
+        colorHex: String,
+        iconKey: String
+    ): Boolean = withContext(Dispatchers.IO) {
+        val trimmed = name.trim()
+        if (trimmed.isEmpty()) return@withContext false
+        val db = dbHelper.writableDatabase
+        val values = ContentValues().apply {
+            put("name", trimmed)
+            put("color_hex", colorHex)
+            put("icon_key", iconKey)
+        }
+        val rows = db.update("categories", values, "id = ?", arrayOf(id.toString()))
+        _categories.value = queryCategories()
+        _transactions.value = queryTransactions()
+        rows > 0
     }
 
     suspend fun deleteCategory(categoryId: Long): Boolean = withContext(Dispatchers.IO) {
@@ -280,6 +302,7 @@ class LedgerRepository(context: Context) {
                     categoryId = catId,
                     categoryName = first.categoryName,
                     colorHex = first.categoryColorHex,
+                    iconKey = first.categoryIconKey,
                     totalCents = sum,
                     count = group.size,
                     ratio = sum.toFloat() / total.toFloat()
@@ -288,7 +311,7 @@ class LedgerRepository(context: Context) {
             .sortedByDescending { it.totalCents }
     }
 
-    fun computeLast7DaysStats(items: List<TransactionItem>): List<DailyStat> {
+    fun computeLastNDaysStats(items: List<TransactionItem>, days: Int): List<DailyStat> {
         val sdf = SimpleDateFormat("MM/dd", Locale.getDefault())
         val cal = Calendar.getInstance().apply {
             set(Calendar.HOUR_OF_DAY, 0)
@@ -297,7 +320,7 @@ class LedgerRepository(context: Context) {
             set(Calendar.MILLISECOND, 0)
         }
         val result = mutableListOf<DailyStat>()
-        for (offset in 6 downTo 0) {
+        for (offset in (days - 1) downTo 0) {
             val dayStart = (cal.clone() as Calendar).apply { add(Calendar.DAY_OF_YEAR, -offset) }
             val startMs = dayStart.timeInMillis
             val endMs = startMs + 24L * 60 * 60 * 1000
@@ -313,11 +336,17 @@ class LedgerRepository(context: Context) {
         return result
     }
 
+    fun computeLast7DaysStats(items: List<TransactionItem>): List<DailyStat> =
+        computeLastNDaysStats(items, 7)
+
+    fun computeLast30DaysStats(items: List<TransactionItem>): List<DailyStat> =
+        computeLastNDaysStats(items, 30)
+
     private fun queryCategories(): List<CategoryEntity> {
         val db = dbHelper.readableDatabase
         val list = mutableListOf<CategoryEntity>()
         db.rawQuery(
-            "SELECT id, name, type, color_hex, sort_order FROM categories ORDER BY sort_order ASC, id ASC",
+            "SELECT id, name, type, color_hex, icon_key, sort_order FROM categories ORDER BY sort_order ASC, id ASC",
             null
         ).use { cursor ->
             while (cursor.moveToNext()) {
@@ -327,7 +356,8 @@ class LedgerRepository(context: Context) {
                         name = cursor.getString(1),
                         type = RecordType.fromDb(cursor.getString(2)),
                         colorHex = cursor.getString(3),
-                        sortOrder = cursor.getInt(4)
+                        iconKey = cursor.getString(4) ?: "category",
+                        sortOrder = cursor.getInt(5)
                     )
                 )
             }
@@ -340,7 +370,7 @@ class LedgerRepository(context: Context) {
         val list = mutableListOf<TransactionItem>()
         db.rawQuery(
             """
-            SELECT t.id, t.type, t.amount_cents, t.category_id, c.name, c.color_hex, t.tags, t.note, t.source, t.occurred_at
+            SELECT t.id, t.type, t.amount_cents, t.category_id, c.name, c.color_hex, c.icon_key, t.tags, t.note, t.source, t.occurred_at
             FROM transactions t
             INNER JOIN categories c ON t.category_id = c.id
             ORDER BY t.occurred_at DESC, t.id DESC
@@ -348,7 +378,7 @@ class LedgerRepository(context: Context) {
             null
         ).use { cursor ->
             while (cursor.moveToNext()) {
-                val rawTags = cursor.getString(6) ?: ""
+                val rawTags = cursor.getString(7) ?: ""
                 list.add(
                     TransactionItem(
                         id = cursor.getLong(0),
@@ -357,10 +387,11 @@ class LedgerRepository(context: Context) {
                         categoryId = cursor.getLong(3),
                         categoryName = cursor.getString(4),
                         categoryColorHex = cursor.getString(5),
+                        categoryIconKey = cursor.getString(6) ?: "category",
                         tags = rawTags.split(",").map { it.trim() }.filter { it.isNotEmpty() },
-                        note = cursor.getString(7) ?: "",
-                        source = cursor.getString(8) ?: "MANUAL",
-                        occurredAt = cursor.getLong(9)
+                        note = cursor.getString(8) ?: "",
+                        source = cursor.getString(9) ?: "MANUAL",
+                        occurredAt = cursor.getLong(10)
                     )
                 )
             }
