@@ -7,8 +7,8 @@ import android.provider.Settings
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.Crossfade
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.Spring
@@ -18,6 +18,9 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -275,11 +278,22 @@ private fun LspLedgerRootScreen() {
                 end = 12.dp
             )
 
-            // Lightweight Crossfade avoids tearing down nested scroll containers mid-slide (zero jank)
-            Crossfade(
+            // Restored directional horizontal slide + fade transition
+            AnimatedContent(
                 targetState = selectedTab,
-                animationSpec = tween(140, easing = FastOutSlowInEasing),
-                label = "tabCrossfade",
+                transitionSpec = {
+                    val forward = targetState > initialState
+                    val slideIn = slideInHorizontally(
+                        animationSpec = tween(220, easing = FastOutSlowInEasing),
+                        initialOffsetX = { if (forward) it / 8 else -it / 8 }
+                    ) + fadeIn(tween(200, easing = FastOutSlowInEasing))
+                    val slideOut = slideOutHorizontally(
+                        animationSpec = tween(200, easing = FastOutSlowInEasing),
+                        targetOffsetX = { if (forward) -it / 8 else it / 8 }
+                    ) + fadeOut(tween(160, easing = FastOutSlowInEasing))
+                    slideIn togetherWith slideOut
+                },
+                label = "tabSlide",
                 modifier = Modifier.fillMaxSize()
             ) { tab ->
                 LazyColumn(

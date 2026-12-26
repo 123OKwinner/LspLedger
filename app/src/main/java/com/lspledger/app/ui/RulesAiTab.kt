@@ -34,7 +34,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.lspledger.app.data.AiConfig
@@ -540,8 +542,8 @@ fun RulesAiSection(
             }
         }
 
-        // 5. Recent Raw Captured Events (clickable to re-match or ask AI to write a rule)
-        SmallTitle(text = "最近捕获的原始事件 (${rawEvents.size}) · 点击可重跑规则或 AI 写规则")
+        // 5. Recent Raw Captured Events (actions always visible; tap to expand full raw payload)
+        SmallTitle(text = "最近捕获的原始事件 (${rawEvents.size}) · 点击可展开完整原始信息")
         if (rawEvents.isEmpty()) {
             Card(modifier = Modifier.fillMaxWidth()) {
                 BasicComponent(
@@ -552,6 +554,9 @@ fun RulesAiSection(
         } else {
             rawEvents.take(20).forEach { ev ->
                 val isExpanded = expandedEventId == ev.id
+                val liveEval = remember(ev.rawText, customRules) {
+                    ruleEngine.evaluateRawBill(ev.source, ev.rawText, customRules)
+                }
                 Card(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -569,11 +574,12 @@ fun RulesAiSection(
                                 expandedEventId = if (isExpanded) null else ev.id
                             }
                             .padding(14.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
                             Text(
                                 text = "${ev.source} · ${ev.status}",
@@ -582,18 +588,20 @@ fun RulesAiSection(
                                 color = MiuixTheme.colorScheme.primary
                             )
                             Text(
-                                text = formatTimeShort(ev.createdAt),
+                                text = "${formatTimeShort(ev.createdAt)} · " + if (isExpanded) "收起原文 ▲" else "展开原文 ▼",
                                 fontSize = 11.sp,
                                 color = MiuixTheme.colorScheme.onSurfaceVariantSummary
                             )
                         }
-                        Text(text = ev.rawText, fontSize = 13.sp)
-                        Text(
-                            text = "当时识别：${ev.matchedCategory} · 置信度 ${(ev.confidence * 100).toInt()}%" +
-                                if (isExpanded) "（点击收起）" else "（点击展开操作）",
-                            fontSize = 12.sp,
-                            color = MiuixTheme.colorScheme.onSurfaceVariantSummary
-                        )
+
+                        if (!isExpanded) {
+                            Text(
+                                text = ev.rawText.replace("\n", " "),
+                                fontSize = 13.sp,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
 
                         AnimatedVisibility(
                             visible = isExpanded,
@@ -602,15 +610,18 @@ fun RulesAiSection(
                                     dampingRatio = Spring.DampingRatioNoBouncy,
                                     stiffness = Spring.StiffnessMediumLow
                                 )
-                            ) + fadeIn(tween(durationMillis = 200, easing = FastOutSlowInEasing)),
+                            ) + fadeIn(tween(durationMillis = 180, easing = FastOutSlowInEasing)),
                             exit = shrinkVertically(
-                                animationSpec = tween(durationMillis = 180, easing = FastOutSlowInEasing)
+                                animationSpec = tween(durationMillis = 160, easing = FastOutSlowInEasing)
                             ) + fadeOut(tween(durationMillis = 140, easing = FastOutSlowInEasing))
                         ) {
-                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                val liveEval = remember(ev.rawText, customRules) {
-                                    ruleEngine.evaluateRawBill(ev.source, ev.rawText, customRules)
-                                }
+                            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Text(
+                                    text = "原始捕获完整信息（共 ${ev.rawText.length} 字符）：",
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary
+                                )
                                 Box(
                                     modifier = Modifier
                                         .fillMaxWidth()
@@ -619,68 +630,76 @@ fun RulesAiSection(
                                         .padding(10.dp)
                                 ) {
                                     Text(
-                                        text = buildString {
-                                            append("最新规则试算：")
-                                            if (liveEval.matched) {
-                                                append("命中 ${liveEval.ruleName} → ${liveEval.recordType.label}「${liveEval.category}」")
-                                            } else {
-                                                append("未命中规则 → ${liveEval.recordType.label}「${liveEval.category}」")
-                                            }
-                                            liveEval.amountCents?.let { append(" · ¥${formatCents(it)}") }
-                                                ?: append(" · 未提取到金额（可弹窗手填）")
-                                        },
-                                        fontSize = 12.sp,
+                                        text = ev.rawText,
+                                        fontSize = 11.sp,
+                                        fontFamily = FontFamily.Monospace,
                                         color = MiuixTheme.colorScheme.onSurface
                                     )
                                 }
+                            }
+                        }
 
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                ) {
-                                    Button(
-                                        onClick = {
-                                            scope.launch {
-                                                val status = withContext(Dispatchers.IO) {
-                                                    val extras = Bundle().apply {
-                                                        putString(BillIngestProvider.KEY_SOURCE, ev.source)
-                                                        putString(BillIngestProvider.KEY_RAW_TEXT, ev.rawText)
-                                                        putBoolean(BillIngestProvider.KEY_BYPASS_DEDUP, true)
-                                                    }
-                                                    val reply = context.contentResolver.call(
-                                                        BillIngestProvider.CONTENT_URI,
-                                                        BillIngestProvider.METHOD_INGEST_BILL,
-                                                        null,
-                                                        extras
-                                                    )
-                                                    reply?.getString(BillIngestProvider.KEY_STATUS) ?: "ERROR"
-                                                }
-                                                lastDispatchResult = "重新匹配结果：$status"
-                                                onRefreshAll()
-                                            }
-                                        },
-                                        modifier = Modifier.weight(1f)
-                                    ) {
-                                        Text(text = "重新匹配规则", fontSize = 12.sp)
-                                    }
-                                    Button(
-                                        onClick = {
-                                            testBillInput = ev.rawText
-                                            if (!aiLoading) triggerAiForSample(ev.rawText)
-                                        },
-                                        modifier = Modifier.weight(1f)
-                                    ) {
-                                        Text(text = "AI 写规则", fontSize = 12.sp)
-                                    }
-                                    Button(
-                                        onClick = {
-                                            testBillInput = ev.rawText
-                                            lastDispatchResult = "已填入上方沙盒输入框"
-                                        }
-                                    ) {
-                                        Text(text = "进沙盒", fontSize = 12.sp)
-                                    }
+                        Text(
+                            text = buildString {
+                                append("最新规则试算：")
+                                if (liveEval.matched) {
+                                    append("命中 ${liveEval.ruleName} → ${liveEval.recordType.label}「${liveEval.category}」")
+                                } else {
+                                    append("未命中规则 → ${liveEval.recordType.label}「${liveEval.category}」")
                                 }
+                                liveEval.amountCents?.let { append(" · ¥${formatCents(it)}") }
+                                    ?: append(" · 未提取到金额")
+                            },
+                            fontSize = 12.sp,
+                            color = MiuixTheme.colorScheme.onSurfaceVariantSummary
+                        )
+
+                        // Always-visible action buttons
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Button(
+                                onClick = {
+                                    scope.launch {
+                                        val status = withContext(Dispatchers.IO) {
+                                            val extras = Bundle().apply {
+                                                putString(BillIngestProvider.KEY_SOURCE, ev.source)
+                                                putString(BillIngestProvider.KEY_RAW_TEXT, ev.rawText)
+                                                putBoolean(BillIngestProvider.KEY_BYPASS_DEDUP, true)
+                                            }
+                                            val reply = context.contentResolver.call(
+                                                BillIngestProvider.CONTENT_URI,
+                                                BillIngestProvider.METHOD_INGEST_BILL,
+                                                null,
+                                                extras
+                                            )
+                                            reply?.getString(BillIngestProvider.KEY_STATUS) ?: "ERROR"
+                                        }
+                                        lastDispatchResult = "重新匹配结果：$status"
+                                        onRefreshAll()
+                                    }
+                                },
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Text(text = "重新匹配规则", fontSize = 12.sp)
+                            }
+                            Button(
+                                onClick = {
+                                    testBillInput = ev.rawText
+                                    if (!aiLoading) triggerAiForSample(ev.rawText)
+                                },
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Text(text = "AI 写规则", fontSize = 12.sp)
+                            }
+                            Button(
+                                onClick = {
+                                    testBillInput = ev.rawText
+                                    lastDispatchResult = "已填入上方沙盒输入框"
+                                }
+                            ) {
+                                Text(text = "进沙盒", fontSize = 12.sp)
                             }
                         }
                     }
