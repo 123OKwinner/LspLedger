@@ -38,7 +38,7 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
-fun parseHexColor(hex: String, fallback: Color = Color(0xFF4D96FF)): Color {
+fun parseHexColor(hex: String, fallback: Color = Color(0xFF5E89B3)): Color {
     return try {
         Color(android.graphics.Color.parseColor(hex))
     } catch (_: Throwable) {
@@ -52,7 +52,8 @@ fun formatTimeShort(epochMs: Long): String {
 }
 
 /**
- * Soft HyperOS ambient glass backdrop so translucent frosted cards look luminous in Light & Dark mode.
+ * Painterly HyperOS ambient glass backdrop with ultra-subtle Morandi mist gradients
+ * (mist-blue, lavender-pearl, warm-ivory / deep mineral indigo) so frosted cards feel calm and luminous.
  */
 @Composable
 fun GlassBackdrop(
@@ -60,39 +61,39 @@ fun GlassBackdrop(
     content: @Composable BoxScope.() -> Unit
 ) {
     val isDark = isSystemInDarkTheme()
-    val baseBg = if (isDark) Color(0xFF0E1117) else Color(0xFFF1F5FB)
-    val glowTopLeft = if (isDark) Color(0x382A5BFF) else Color(0x4574B9FF)
-    val glowMidRight = if (isDark) Color(0x2E7C4DFF) else Color(0x38A29BFE)
-    val glowBottom = if (isDark) Color(0x2400B894) else Color(0x3055EFC4)
+    val baseBg = if (isDark) Color(0xFF0C0F14) else Color(0xFFF4F5F8)
+    val glowTopLeft = if (isDark) Color(0x2A355078) else Color(0x286D8EB8)
+    val glowMidRight = if (isDark) Color(0x22493F6E) else Color(0x228F82B8)
+    val glowBottom = if (isDark) Color(0x1E33564F) else Color(0x22D6B89C)
 
     Box(modifier = modifier.fillMaxSize().background(baseBg)) {
         Canvas(modifier = Modifier.fillMaxSize()) {
             drawCircle(
                 brush = Brush.radialGradient(
                     colors = listOf(glowTopLeft, Color.Transparent),
-                    center = Offset(size.width * 0.12f, size.height * 0.08f),
-                    radius = size.width * 0.85f
+                    center = Offset(size.width * 0.14f, size.height * 0.08f),
+                    radius = size.width * 0.90f
                 ),
-                center = Offset(size.width * 0.12f, size.height * 0.08f),
-                radius = size.width * 0.85f
+                center = Offset(size.width * 0.14f, size.height * 0.08f),
+                radius = size.width * 0.90f
             )
             drawCircle(
                 brush = Brush.radialGradient(
                     colors = listOf(glowMidRight, Color.Transparent),
-                    center = Offset(size.width * 0.92f, size.height * 0.36f),
-                    radius = size.width * 0.78f
+                    center = Offset(size.width * 0.90f, size.height * 0.34f),
+                    radius = size.width * 0.82f
                 ),
-                center = Offset(size.width * 0.92f, size.height * 0.36f),
-                radius = size.width * 0.78f
+                center = Offset(size.width * 0.90f, size.height * 0.34f),
+                radius = size.width * 0.82f
             )
             drawCircle(
                 brush = Brush.radialGradient(
                     colors = listOf(glowBottom, Color.Transparent),
-                    center = Offset(size.width * 0.25f, size.height * 0.88f),
-                    radius = size.width * 0.75f
+                    center = Offset(size.width * 0.24f, size.height * 0.86f),
+                    radius = size.width * 0.80f
                 ),
-                center = Offset(size.width * 0.25f, size.height * 0.88f),
-                radius = size.width * 0.75f
+                center = Offset(size.width * 0.24f, size.height * 0.86f),
+                radius = size.width * 0.80f
             )
         }
         content()
@@ -100,7 +101,7 @@ fun GlassBackdrop(
 }
 
 /**
- * Translucent HyperOS liquid-glass card with subtle specular top-to-bottom rim highlight.
+ * Translucent HyperOS frosted-glass card with refined specular rim highlight and balanced contrast.
  */
 @Composable
 fun GlassCard(
@@ -109,12 +110,12 @@ fun GlassCard(
     content: @Composable ColumnScope.() -> Unit
 ) {
     val isDark = isSystemInDarkTheme()
-    val glassFill = if (isDark) Color(0xA61C2029) else Color(0xBAFFFFFF)
+    val glassFill = if (isDark) Color(0xB3181C24) else Color(0xCCFDFDFE)
     val borderBrush = Brush.verticalGradient(
         colors = if (isDark) {
-            listOf(Color.White.copy(alpha = 0.20f), Color.White.copy(alpha = 0.05f))
+            listOf(Color.White.copy(alpha = 0.16f), Color.White.copy(alpha = 0.04f))
         } else {
-            listOf(Color.White.copy(alpha = 0.88f), Color.White.copy(alpha = 0.32f))
+            listOf(Color.White.copy(alpha = 0.92f), Color(0xFFCBD4E1).copy(alpha = 0.30f))
         }
     )
 
@@ -122,7 +123,7 @@ fun GlassCard(
         modifier = modifier
             .clip(shape)
             .background(glassFill)
-            .border(width = 1.dp, brush = borderBrush, shape = shape),
+            .border(width = 0.75.dp, brush = borderBrush, shape = shape),
         content = content
     )
 }

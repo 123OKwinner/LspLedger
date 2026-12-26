@@ -270,7 +270,7 @@ private fun LspLedgerRootScreen() {
                         Icon(
                             imageVector = Icons.Rounded.Add,
                             contentDescription = "记一笔",
-                            tint = Color.White
+                            tint = MiuixTheme.colorScheme.onPrimary
                         )
                     }
                 }
@@ -517,7 +517,7 @@ private fun HeroSummaryCard(
     xposedActive: Boolean,
     txCount: Int
 ) {
-    val statusColor = if (xposedActive) Color(0xFF00A86B) else Color(0xFFFF9F43)
+    val statusColor = if (xposedActive) Color(0xFF4A9378) else Color(0xFFC6955A)
     GlassCard(modifier = Modifier.fillMaxWidth()) {
         Column(modifier = Modifier.padding(20.dp)) {
             Row(
@@ -576,7 +576,7 @@ private fun HeroSummaryCard(
                         text = "¥ ${formatCents(monthIncomeCents)}",
                         fontSize = 16.sp,
                         fontWeight = FontWeight.SemiBold,
-                        color = Color(0xFF00A86B)
+                        color = Color(0xFF4A9378)
                     )
                 }
                 Column(modifier = Modifier.weight(1f)) {
@@ -608,7 +608,7 @@ private fun TransactionRowCard(
     val amountColor = if (item.type == RecordType.EXPENSE) {
         MiuixTheme.colorScheme.onSurface
     } else {
-        Color(0xFF00A86B)
+        Color(0xFF4A9378)
     }
 
     GlassCard(modifier = Modifier.fillMaxWidth()) {

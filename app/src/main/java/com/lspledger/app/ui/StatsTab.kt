@@ -128,7 +128,10 @@ fun StatsSection(
                 },
                 modifier = Modifier.weight(1f)
             )
-            Card(modifier = Modifier.weight(1.2f)) {
+            GlassCard(
+                modifier = Modifier.weight(1.2f),
+                shape = RoundedCornerShape(14.dp)
+            ) {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -164,7 +167,7 @@ fun StatsSection(
         }
 
         // 3. Donut chart + Category ranking with crisp vector icons
-        Card(
+        GlassCard(
             modifier = Modifier
                 .fillMaxWidth()
                 .animateContentSize(
@@ -292,11 +295,11 @@ fun StatsSection(
 
         // 5. Last 30 days (1 month) expense trend
         SmallTitle(text = "近 1 个月支出趋势（30 天）")
-        Card(modifier = Modifier.fillMaxWidth()) {
+        GlassCard(modifier = Modifier.fillMaxWidth()) {
             val values30 = daily30Stats.map { it.expenseCents }
             val sum30 = values30.sum()
             val max30 = max(values30.maxOrNull() ?: 0L, 1L)
-            val lineColor = Color(0xFF4D96FF)
+            val lineColor = Color(0xFF5E89B3)
 
             Column(
                 modifier = Modifier
@@ -348,7 +351,11 @@ fun StatsSection(
                     drawPath(
                         path = fillPath,
                         brush = Brush.verticalGradient(
-                            colors = listOf(lineColor.copy(alpha = 0.24f), Color.Transparent)
+                            colors = listOf(
+                                lineColor.copy(alpha = 0.22f),
+                                lineColor.copy(alpha = 0.04f),
+                                Color.Transparent
+                            )
                         )
                     )
                     drawPath(
@@ -396,7 +403,10 @@ fun WeeklyExpenseTrendCard(
         val values = daily7Stats.map { it.expenseCents }
         val sum7 = values.sum()
         val maxVal = max(values.maxOrNull() ?: 0L, 1L)
-        val barColor = Color(0xFFFF6B6B)
+        val barColor = Color(0xFFD47A5E)
+        val barBrush = Brush.verticalGradient(
+            colors = listOf(barColor, barColor.copy(alpha = 0.78f))
+        )
 
         Column(
             modifier = Modifier
@@ -438,8 +448,11 @@ fun WeeklyExpenseTrendCard(
                             modifier = Modifier
                                 .width(18.dp)
                                 .height((ratio * 72f).dp.coerceAtLeast(if (v > 0) 6.dp else 3.dp))
-                                .clip(RoundedCornerShape(topStart = 5.dp, topEnd = 5.dp))
-                                .background(if (v > 0) barColor else MiuixTheme.colorScheme.surfaceVariant)
+                                .clip(RoundedCornerShape(topStart = 6.dp, topEnd = 6.dp))
+                                .let { mod ->
+                                    if (v > 0) mod.background(barBrush)
+                                    else mod.background(MiuixTheme.colorScheme.surfaceVariant)
+                                }
                         )
                         Spacer(modifier = Modifier.height(6.dp))
                         Text(

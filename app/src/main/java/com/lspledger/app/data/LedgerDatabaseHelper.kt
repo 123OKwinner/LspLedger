@@ -88,6 +88,31 @@ class LedgerDatabaseHelper(context: Context) : SQLiteOpenHelper(
             }
             backfillDefaultCategoryIcons(db)
         }
+        if (oldVersion < 5) {
+            migrateDefaultCategoryColorsToMorandi(db)
+        }
+    }
+
+    private fun migrateDefaultCategoryColorsToMorandi(db: SQLiteDatabase) {
+        val colorMapping = mapOf(
+            "餐饮" to "#D47A5E",
+            "交通" to "#5E89B3",
+            "购物" to "#C6955A",
+            "居住" to "#7E74A6",
+            "娱乐" to "#5B9784",
+            "医疗" to "#BE6E86",
+            "学习" to "#4E7E96",
+            "其他支出" to "#7D8696",
+            "工资" to "#4A9378",
+            "奖金" to "#5496A0",
+            "理财" to "#597BB2",
+            "红包" to "#C86464",
+            "其他收入" to "#748494"
+        )
+        colorMapping.forEach { (name, colorHex) ->
+            val cv = ContentValues().apply { put("color_hex", colorHex) }
+            db.update("categories", cv, "name = ?", arrayOf(name))
+        }
     }
 
     private fun backfillDefaultCategoryIcons(db: SQLiteDatabase) {
@@ -160,19 +185,19 @@ class LedgerDatabaseHelper(context: Context) : SQLiteOpenHelper(
 
     private fun seedDefaultCategories(db: SQLiteDatabase) {
         val defaults = listOf(
-            DefaultCat("餐饮", RecordType.EXPENSE, "#FF6B6B", "restaurant"),
-            DefaultCat("交通", RecordType.EXPENSE, "#4D96FF", "transit"),
-            DefaultCat("购物", RecordType.EXPENSE, "#FF9F43", "shopping"),
-            DefaultCat("居住", RecordType.EXPENSE, "#6C5CE7", "home"),
-            DefaultCat("娱乐", RecordType.EXPENSE, "#00B894", "entertainment"),
-            DefaultCat("医疗", RecordType.EXPENSE, "#E84393", "medical"),
-            DefaultCat("学习", RecordType.EXPENSE, "#0984E3", "study"),
-            DefaultCat("其他支出", RecordType.EXPENSE, "#636E72", "other_expense"),
-            DefaultCat("工资", RecordType.INCOME, "#00B894", "salary"),
-            DefaultCat("奖金", RecordType.INCOME, "#00CEC9", "bonus"),
-            DefaultCat("理财", RecordType.INCOME, "#0984E3", "invest"),
-            DefaultCat("红包", RecordType.INCOME, "#FF7675", "redpacket"),
-            DefaultCat("其他收入", RecordType.INCOME, "#636E72", "savings")
+            DefaultCat("餐饮", RecordType.EXPENSE, "#D47A5E", "restaurant"),
+            DefaultCat("交通", RecordType.EXPENSE, "#5E89B3", "transit"),
+            DefaultCat("购物", RecordType.EXPENSE, "#C6955A", "shopping"),
+            DefaultCat("居住", RecordType.EXPENSE, "#7E74A6", "home"),
+            DefaultCat("娱乐", RecordType.EXPENSE, "#5B9784", "entertainment"),
+            DefaultCat("医疗", RecordType.EXPENSE, "#BE6E86", "medical"),
+            DefaultCat("学习", RecordType.EXPENSE, "#4E7E96", "study"),
+            DefaultCat("其他支出", RecordType.EXPENSE, "#7D8696", "other_expense"),
+            DefaultCat("工资", RecordType.INCOME, "#4A9378", "salary"),
+            DefaultCat("奖金", RecordType.INCOME, "#5496A0", "bonus"),
+            DefaultCat("理财", RecordType.INCOME, "#597BB2", "invest"),
+            DefaultCat("红包", RecordType.INCOME, "#C86464", "redpacket"),
+            DefaultCat("其他收入", RecordType.INCOME, "#748494", "savings")
         )
         defaults.forEachIndexed { index, cat ->
             val values = ContentValues().apply {
@@ -188,6 +213,6 @@ class LedgerDatabaseHelper(context: Context) : SQLiteOpenHelper(
 
     companion object {
         const val DB_NAME = "lspledger.db"
-        const val DB_VERSION = 4
+        const val DB_VERSION = 5
     }
 }

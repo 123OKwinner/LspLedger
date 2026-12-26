@@ -82,13 +82,13 @@ class FloatingConfirmService : Service() {
         val isDark = (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) ==
             Configuration.UI_MODE_NIGHT_YES
 
-        // Translucent frosted glass palette
-        val glassBgColor = if (isDark) Color.parseColor("#CC1A1D24") else Color.parseColor("#D8F7F9FC")
-        val glassBorderColor = if (isDark) Color.parseColor("#38FFFFFF") else Color.parseColor("#88FFFFFF")
+        // Translucent frosted glass palette (Morandi × HyperOS Glass)
+        val glassBgColor = if (isDark) Color.parseColor("#CC181C24") else Color.parseColor("#DCF4F5F8")
+        val glassBorderColor = if (isDark) Color.parseColor("#2EFFFFFF") else Color.parseColor("#99FFFFFF")
         val primaryTextColor = if (isDark) Color.parseColor("#F5F7FA") else Color.parseColor("#181A1F")
         val secondaryTextColor = if (isDark) Color.parseColor("#A4ACB8") else Color.parseColor("#5C626B")
-        val inputBgColor = if (isDark) Color.parseColor("#44FFFFFF") else Color.parseColor("#99FFFFFF")
-        val chipUnselectedBg = if (isDark) Color.parseColor("#22FFFFFF") else Color.parseColor("#80FFFFFF")
+        val inputBgColor = if (isDark) Color.parseColor("#30FFFFFF") else Color.parseColor("#B3FFFFFF")
+        val chipUnselectedBg = if (isDark) Color.parseColor("#1FFFFFFF") else Color.parseColor("#88FFFFFF")
         val handleColor = if (isDark) Color.parseColor("#44FFFFFF") else Color.parseColor("#33000000")
 
         // Flush bottom-docked sheet: rounded top corners only (28dp), 0dp bottom corners
@@ -201,11 +201,11 @@ class FloatingConfirmService : Service() {
 
         fun rebuildChipsAndTypeUi() {
             val isExpense = currentType == RecordType.EXPENSE
-            val accentColor = if (isExpense) Color.parseColor("#FF5C5C") else Color.parseColor("#00C48C")
+            val accentColor = if (isExpense) Color.parseColor("#D47A5E") else Color.parseColor("#4A9378")
             typeToggleBtn.text = if (isExpense) "支出 ⇄" else "收入 ⇄"
             typeToggleBtn.setTextColor(accentColor)
             typeToggleBtn.background = GradientDrawable().apply {
-                setColor(if (isExpense) Color.parseColor("#24FF5C5C") else Color.parseColor("#2400C48C"))
+                setColor(if (isExpense) Color.parseColor("#24D47A5E") else Color.parseColor("#244A9378"))
                 cornerRadius = dp(12).toFloat()
             }
             currencyLabel.setTextColor(accentColor)
@@ -219,7 +219,7 @@ class FloatingConfirmService : Service() {
             chipRow.removeAllViews()
             filtered.forEach { cat ->
                 val isSelected = cat.id == selectedCategory?.id
-                val catColor = runCatching { Color.parseColor(cat.colorHex) }.getOrDefault(Color.parseColor("#4D96FF"))
+                val catColor = runCatching { Color.parseColor(cat.colorHex) }.getOrDefault(Color.parseColor("#5E89B3"))
 
                 val chip = LinearLayout(this).apply {
                     orientation = LinearLayout.HORIZONTAL
@@ -230,7 +230,7 @@ class FloatingConfirmService : Service() {
                         LinearLayout.LayoutParams.WRAP_CONTENT
                     ).apply { rightMargin = dp(10) }
                     background = GradientDrawable().apply {
-                        setColor(if (isSelected) Color.parseColor("#0D84FF") else chipUnselectedBg)
+                        setColor(if (isSelected) Color.parseColor("#3D7EFF") else chipUnselectedBg)
                         cornerRadius = dp(14).toFloat()
                         if (!isSelected) setStroke(dp(1), glassBorderColor)
                     }
@@ -304,7 +304,7 @@ class FloatingConfirmService : Service() {
             setTextColor(Color.WHITE)
             paint.isFakeBoldText = true
             background = GradientDrawable().apply {
-                setColor(Color.parseColor("#0D84FF"))
+                setColor(Color.parseColor("#3D7EFF"))
                 cornerRadius = dp(15).toFloat()
             }
             layoutParams = LinearLayout.LayoutParams(0, dp(50), 1.4f)

@@ -76,8 +76,8 @@ fun CategoryManagerOverlay(
 
     val palette = remember {
         listOf(
-            "#FF6B6B", "#FF9F43", "#F7B731", "#00B894", "#00CEC9",
-            "#4D96FF", "#0984E3", "#6C5CE7", "#E84393", "#636E72"
+            "#D47A5E", "#C6955A", "#C86464", "#BE6E86", "#7E74A6",
+            "#5E89B3", "#4E7E96", "#5B9784", "#4A9378", "#7D8696"
         )
     }
 
@@ -336,7 +336,7 @@ fun CategoryManagerOverlay(
                                     Text(
                                         text = "删除",
                                         fontSize = 13.sp,
-                                        color = Color(0xFFE53935),
+                                        color = Color(0xFFC86464),
                                         modifier = Modifier
                                             .clickable { onDeleteCategory(cat.id) }
                                             .padding(horizontal = 4.dp)
