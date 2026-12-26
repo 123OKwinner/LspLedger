@@ -66,6 +66,13 @@ class WeChatDatabaseHookStrategy(
         if (table != TABLE_MESSAGE && table != TABLE_APP_MESSAGE) return
         val type = values.getAsInteger("type") ?: return
 
+        if (table == TABLE_MESSAGE && type in WATCHED_MSG_TYPES) {
+            val isSend = values.getAsInteger("isSend")
+            module.log(Log.INFO, TAG, "event=wechat_db_seen table=$table type=$type isSend=$isSend")
+        } else if (table == TABLE_APP_MESSAGE) {
+            module.log(Log.INFO, TAG, "event=wechat_db_seen table=$table type=$type")
+        }
+
         val formattedEvent: String? = when (table) {
             TABLE_MESSAGE -> when (type) {
                 TYPE_MSG_BOX -> parsePayMsgBox(values)
@@ -115,15 +122,16 @@ class WeChatDatabaseHookStrategy(
         if (feeDesc.isEmpty()) return null
 
         // paysubtype: 1=initiated, 3=received/accepted, 4=refunded
+        module.log(Log.INFO, TAG, "event=wechat_transfer_xml isSend=$isSend paySubType=$paySubType feeDesc=$feeDesc")
         val directionLabel = when {
-            paySubType == 4 -> if (isSend == 1) "微信转账退还到账" else "微信转账已退回"
-            paySubType == 3 -> if (isSend == 1) "微信转账已收款" else "微信转账对方已收款"
+            paySubType == 4 -> "微信转账退还到账"
+            paySubType == 3 -> "微信转账已收款到账"
             isSend == 1 -> "微信转账支付"
             else -> "微信转账待收款"
         }
 
-        // Skip passive "待收款" (not accepted yet) and "对方已收款" (duplicate of when we sent it)
-        if (directionLabel == "微信转账待收款" || directionLabel == "微信转账对方已收款") {
+        // Only skip passive unaccepted incoming transfer
+        if (directionLabel == "微信转账待收款") {
             return null
         }
 
@@ -248,6 +256,7 @@ class WeChatDatabaseHookStrategy(
         const val TYPE_GROUP_SYSTEM = 10000
         const val TYPE_RED_PACKAGE = 436207665
         const val APPMSG_TYPE_TRANSFER = 2000
+        val WATCHED_MSG_TYPES = setOf(TYPE_MSG_BOX, TYPE_TRANSFER, TYPE_GROUP_SYSTEM, TYPE_RED_PACKAGE)
 
         val PAY_BOX_KEYWORDS = listOf(
             "微信支付", "付款", "收款", "扣费", "消费", "退款", "到账", "零钱通", "转账", "红包", "账单"

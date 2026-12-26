@@ -99,21 +99,24 @@ class WeChatNetSceneHookStrategy(
 
     private fun handleLuckyMoneyJson(json: JSONObject) {
         try {
-            // Claimed red packet JSON contains amount/recAmount (in cents) + receiveStatus=2 or changeWording
-            val retCode = json.optInt("retcode", -1)
-            if (retCode != 0 && !json.has("amount") && !json.has("recAmount")) return
+            val keys = json.keys().asSequence().take(15).joinToString(",")
+            module.log(Log.INFO, TAG, "event=lucky_netscene_seen keys=[$keys]")
 
             val changeWording = json.optString("changeWording")
             val receiveStatus = json.optInt("receiveStatus", -1)
+            val recordAmount = json.optJSONArray("record")
+                ?.optJSONObject(0)
+                ?.optLong("receiveAmount", 0L) ?: 0L
+
             val amountCents = when {
                 json.optLong("amount", 0L) > 0L -> json.optLong("amount")
                 json.optLong("recAmount", 0L) > 0L -> json.optLong("recAmount")
+                recordAmount > 0L -> recordAmount
                 else -> 0L
             }
 
-            // Only dispatch when we actually received money into balance (receiveStatus==2 or changeWording present)
             if (amountCents <= 0L) return
-            if (receiveStatus != 2 && changeWording.isEmpty()) return
+            if (receiveStatus != 2 && changeWording.isEmpty() && recordAmount <= 0L) return
 
             val wishing = json.optString("wishing").trim()
             val yuanStr = formatCents(amountCents)
@@ -129,14 +132,20 @@ class WeChatNetSceneHookStrategy(
 
     private fun handleRemittanceJson(json: JSONObject) {
         try {
-            val fee = json.optDouble("fee", 0.0)
-            if (fee <= 0.0) return
-            val hasPayerFlag = json.has("is_payer")
-            if (!hasPayerFlag) return
+            val keys = json.keys().asSequence().take(15).joinToString(",")
+            module.log(Log.INFO, TAG, "event=remit_netscene_seen keys=[$keys]")
+
+            val feeYuan = when {
+                json.optDouble("fee", 0.0) > 0.0 -> json.optDouble("fee")
+                json.optDouble("total_fee", 0.0) > 0.0 -> json.optDouble("total_fee") / 100.0
+                json.optLong("amount", 0L) > 0L -> json.optLong("amount") / 100.0
+                else -> 0.0
+            }
+            if (feeYuan <= 0.0) return
 
             val isPayer = json.optBoolean("is_payer", false)
-            val desc = json.optString("desc").trim()
-            val yuanStr = String.format(java.util.Locale.US, "%.2f", fee)
+            val desc = json.optString("desc").ifEmpty { json.optString("pay_memo") }.trim()
+            val yuanStr = String.format(java.util.Locale.US, "%.2f", feeYuan)
             val label = if (isPayer) "微信转账支付" else "微信转账收款到账"
             val rawText = buildString {
                 append("$label | 金额 ¥$yuanStr")
