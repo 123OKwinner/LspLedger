@@ -189,8 +189,9 @@ class FloatingConfirmService : Service() {
             }
             setOnClickListener {
                 val cat = selectedCategory
+                val chosenName = cat?.name ?: suggestedCategory
                 val catId = cat?.id ?: repo.findCategoryIdByNameSync(suggestedCategory, type)
-                repo.addTransactionSync(
+                val txId = repo.addTransactionSync(
                     type = type,
                     amountCents = amountCents,
                     categoryId = catId,
@@ -198,9 +199,17 @@ class FloatingConfirmService : Service() {
                     note = rawText.take(48),
                     source = source
                 )
+                if (chosenName != suggestedCategory) {
+                    repo.recordCorrectionSync(
+                        transactionId = txId,
+                        rawText = rawText,
+                        oldCategory = suggestedCategory,
+                        newCategory = chosenName
+                    )
+                }
                 Toast.makeText(
                     this@FloatingConfirmService,
-                    "已入账：${cat?.name ?: suggestedCategory} $amountPrefix¥${formatCents(amountCents)}",
+                    "已入账：$chosenName $amountPrefix¥${formatCents(amountCents)}",
                     Toast.LENGTH_SHORT
                 ).show()
                 removeCurrentOverlay()
@@ -219,14 +228,21 @@ class FloatingConfirmService : Service() {
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
             PixelFormat.TRANSLUCENT
         ).apply {
-            gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
-            y = dp(48)
+            gravity = Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
+            y = dp(32)
             horizontalMargin = 0.04f
         }
 
         try {
+            root.alpha = 0f
+            root.translationY = dp(48).toFloat()
             wm.addView(root, params)
             overlayView = root
+            root.animate()
+                .alpha(1f)
+                .translationY(0f)
+                .setDuration(220L)
+                .start()
         } catch (_: Throwable) {
             stopSelf()
         }

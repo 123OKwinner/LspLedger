@@ -52,6 +52,7 @@ import com.lspledger.app.engine.LocalKotlinRuleEngine
 import com.lspledger.app.ipc.BillIngestProvider
 import com.lspledger.app.ui.AddRecordOverlay
 import com.lspledger.app.ui.CategoryManagerOverlay
+import com.lspledger.app.ui.RulesAiSection
 import com.lspledger.app.ui.StatsSection
 import com.lspledger.app.ui.formatTimeShort
 import com.lspledger.app.ui.parseHexColor
@@ -91,7 +92,10 @@ private fun LspLedgerRootScreen() {
     val categories by repository.categories.collectAsState()
     val transactions by repository.transactions.collectAsState()
     val rawEvents by repository.rawEvents.collectAsState()
+    val customRules by repository.customRules.collectAsState()
+    val correctionLogs by repository.correctionLogs.collectAsState()
     val silentAutoRecord by appPrefs.silentAutoRecord.collectAsState()
+    val aiConfig by appPrefs.aiConfig.collectAsState()
     val xposedStatus by LspLedgerApp.xposedStatus.collectAsState()
     val ruleEngine = remember { LocalKotlinRuleEngine() }
 
@@ -106,8 +110,6 @@ private fun LspLedgerRootScreen() {
     var selectedTab by remember { mutableIntStateOf(0) }
     var showAddSheet by remember { mutableStateOf(false) }
     var showCategoryManager by remember { mutableStateOf(false) }
-    var testBillInput by remember { mutableStateOf("美团外卖支付 28.50 元") }
-    var lastDispatchResult by remember { mutableStateOf<String?>(null) }
 
     val monthBounds = remember {
         val cal = Calendar.getInstance().apply {
@@ -261,148 +263,30 @@ private fun LspLedgerRootScreen() {
                     }
 
                     2 -> {
-                        item { SmallTitle(text = "本地规则引擎") }
                         item {
-                            Card(modifier = Modifier.fillMaxWidth()) {
-                                BasicComponent(
-                                    title = "当前引擎后端",
-                                    summary = ruleEngine.backendName
-                                )
-                                BasicComponent(
-                                    title = "AI 根据习惯生成规则",
-                                    summary = "阶段 3 将接入 OpenAI 兼容接口：分析下方捕获的未匹配样本与纠偏记录，自动生成本地规则"
-                                )
-                            }
-                        }
-                        item { SmallTitle(text = "规则沙盒与 Hook 投递模拟") }
-                        item {
-                            val matchResult = remember(testBillInput) {
-                                ruleEngine.evaluateRawBill("SANDBOX", testBillInput)
-                            }
-                            Card(modifier = Modifier.fillMaxWidth()) {
-                                Column(
-                                    modifier = Modifier.padding(16.dp),
-                                    verticalArrangement = Arrangement.spacedBy(10.dp)
-                                ) {
-                                    TextField(
-                                        value = testBillInput,
-                                        onValueChange = { testBillInput = it },
-                                        label = "模拟原始账单文本",
-                                        singleLine = true,
-                                        modifier = Modifier.fillMaxWidth()
-                                    )
-                                    Text(
-                                        text = buildString {
-                                            if (matchResult.matched) {
-                                                append("命中规则：${matchResult.ruleName} → 「${matchResult.category}」")
-                                            } else {
-                                                append("未命中内置规则 → 将触发悬浮窗确认")
-                                            }
-                                            matchResult.amountCents?.let {
-                                                append(" · 金额 ¥${formatCents(it)}")
-                                            }
-                                            append(" · 置信度 ${(matchResult.confidence * 100).toInt()}%")
-                                        },
-                                        fontSize = 13.sp,
-                                        color = if (matchResult.matched) {
-                                            MiuixTheme.colorScheme.primary
-                                        } else {
-                                            MiuixTheme.colorScheme.onSurfaceVariantSummary
-                                        }
-                                    )
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                    ) {
-                                        Button(
-                                            onClick = {
-                                                scope.launch {
-                                                    val status = withContext(Dispatchers.IO) {
-                                                        val extras = Bundle().apply {
-                                                            putString(BillIngestProvider.KEY_SOURCE, "SANDBOX")
-                                                            putString(BillIngestProvider.KEY_RAW_TEXT, testBillInput)
-                                                        }
-                                                        val reply = context.contentResolver.call(
-                                                            BillIngestProvider.CONTENT_URI,
-                                                            BillIngestProvider.METHOD_INGEST_BILL,
-                                                            null,
-                                                            extras
-                                                        )
-                                                        reply?.getString(BillIngestProvider.KEY_STATUS) ?: "ERROR"
-                                                    }
-                                                    lastDispatchResult = "投递结果：$status"
-                                                    repository.refreshAll()
-                                                }
-                                            },
-                                            modifier = Modifier.weight(1f)
-                                        ) {
-                                            Text(text = "模拟 Hook 投递", fontSize = 14.sp)
-                                        }
-                                        Button(
-                                            onClick = {
-                                                testBillInput = "微信支付 巷口杂货铺消费 ${(10..99).random()}.${(10..99).random()} 元"
-                                            }
-                                        ) {
-                                            Text(text = "换未知样本", fontSize = 13.sp)
-                                        }
-                                    }
-                                    if (lastDispatchResult != null) {
-                                        Text(
-                                            text = lastDispatchResult!!,
-                                            fontSize = 12.sp,
-                                            color = MiuixTheme.colorScheme.onSurfaceVariantSummary
-                                        )
-                                    }
+                            RulesAiSection(
+                                ruleEngine = ruleEngine,
+                                aiConfig = aiConfig,
+                                categories = categories,
+                                customRules = customRules,
+                                rawEvents = rawEvents,
+                                correctionLogs = correctionLogs,
+                                onSaveAiConfig = { url, model, key ->
+                                    appPrefs.saveAiConfig(url, model, key)
+                                },
+                                onAddRule = { rule ->
+                                    scope.launch { repository.addCustomRule(rule) }
+                                },
+                                onToggleRule = { id, enabled ->
+                                    scope.launch { repository.toggleCustomRule(id, enabled) }
+                                },
+                                onDeleteRule = { id ->
+                                    scope.launch { repository.deleteCustomRule(id) }
+                                },
+                                onRefreshAll = {
+                                    scope.launch { repository.refreshAll() }
                                 }
-                            }
-                        }
-
-                        item { SmallTitle(text = "最近捕获的原始事件 (${rawEvents.size})") }
-
-                        if (rawEvents.isEmpty()) {
-                            item {
-                                Card(modifier = Modifier.fillMaxWidth()) {
-                                    BasicComponent(
-                                        title = "暂无捕获事件",
-                                        summary = "启用 LSPosed 模块后，微信/支付宝/云闪付的交易通知或上方模拟投递都会记录在这里"
-                                    )
-                                }
-                            }
-                        } else {
-                            items(rawEvents, key = { it.id }) { ev ->
-                                Card(modifier = Modifier.fillMaxWidth()) {
-                                    Column(
-                                        modifier = Modifier.padding(14.dp),
-                                        verticalArrangement = Arrangement.spacedBy(4.dp)
-                                    ) {
-                                        Row(
-                                            modifier = Modifier.fillMaxWidth(),
-                                            horizontalArrangement = Arrangement.SpaceBetween
-                                        ) {
-                                            Text(
-                                                text = "${ev.source} · ${ev.status}",
-                                                fontSize = 12.sp,
-                                                fontWeight = FontWeight.SemiBold,
-                                                color = MiuixTheme.colorScheme.primary
-                                            )
-                                            Text(
-                                                text = formatTimeShort(ev.createdAt),
-                                                fontSize = 11.sp,
-                                                color = MiuixTheme.colorScheme.onSurfaceVariantSummary
-                                            )
-                                        }
-                                        Text(
-                                            text = ev.rawText,
-                                            fontSize = 13.sp
-                                        )
-                                        Text(
-                                            text = "推荐分类：${ev.matchedCategory} · 置信度 ${(ev.confidence * 100).toInt()}%",
-                                            fontSize = 12.sp,
-                                            color = MiuixTheme.colorScheme.onSurfaceVariantSummary
-                                        )
-                                    }
-                                }
-                            }
+                            )
                         }
                     }
 

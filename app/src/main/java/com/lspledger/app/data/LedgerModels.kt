@@ -57,6 +57,29 @@ data class RawEventItem(
     val createdAt: Long
 )
 
+data class CustomRuleEntity(
+    val id: Long = 0L,
+    val name: String,
+    val pattern: String,
+    val isRegex: Boolean = false,
+    val recordType: RecordType = RecordType.EXPENSE,
+    val targetCategory: String,
+    val targetTags: List<String> = emptyList(),
+    val priority: Int = 100,
+    val enabled: Boolean = true,
+    val createdBy: String = "USER",
+    val createdAt: Long = System.currentTimeMillis()
+)
+
+data class CorrectionLogItem(
+    val id: Long = 0L,
+    val transactionId: Long?,
+    val rawText: String,
+    val oldCategory: String,
+    val newCategory: String,
+    val createdAt: Long
+)
+
 fun formatCents(cents: Long): String {
     val negative = cents < 0
     val abs = kotlin.math.abs(cents)

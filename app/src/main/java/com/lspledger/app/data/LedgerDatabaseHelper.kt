@@ -70,6 +70,7 @@ class LedgerDatabaseHelper(context: Context) : SQLiteOpenHelper(
         db.execSQL("CREATE INDEX idx_tx_type ON transactions(type)")
 
         createRawEventsTable(db)
+        createCustomRulesTable(db)
         seedDefaultCategories(db)
     }
 
@@ -77,6 +78,30 @@ class LedgerDatabaseHelper(context: Context) : SQLiteOpenHelper(
         if (oldVersion < 2) {
             createRawEventsTable(db)
         }
+        if (oldVersion < 3) {
+            createCustomRulesTable(db)
+        }
+    }
+
+    private fun createCustomRulesTable(db: SQLiteDatabase) {
+        db.execSQL(
+            """
+            CREATE TABLE IF NOT EXISTS custom_rules (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                name TEXT NOT NULL,
+                pattern TEXT NOT NULL,
+                is_regex INTEGER NOT NULL DEFAULT 0,
+                record_type TEXT NOT NULL DEFAULT 'EXPENSE',
+                target_category TEXT NOT NULL,
+                target_tags TEXT NOT NULL DEFAULT '',
+                priority INTEGER NOT NULL DEFAULT 100,
+                enabled INTEGER NOT NULL DEFAULT 1,
+                created_by TEXT NOT NULL DEFAULT 'USER',
+                created_at INTEGER NOT NULL
+            )
+            """.trimIndent()
+        )
+        db.execSQL("CREATE INDEX IF NOT EXISTS idx_rules_priority ON custom_rules(priority ASC, id DESC)")
     }
 
     private fun createRawEventsTable(db: SQLiteDatabase) {
@@ -126,6 +151,6 @@ class LedgerDatabaseHelper(context: Context) : SQLiteOpenHelper(
 
     companion object {
         const val DB_NAME = "lspledger.db"
-        const val DB_VERSION = 2
+        const val DB_VERSION = 3
     }
 }

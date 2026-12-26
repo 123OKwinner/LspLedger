@@ -1,18 +1,16 @@
 package com.lspledger.app.engine
 
+import com.lspledger.app.data.CustomRuleEntity
 import com.lspledger.app.data.RecordType
 import kotlin.math.roundToLong
 
-/**
- * Rule engine abstraction.
- *
- * Currently runs on a pure-Kotlin local implementation so the app builds and runs
- * without requiring the Rust toolchain. Once `rust-core` is compiled via `cargo-ndk`,
- * a JNI implementation can be swapped in behind this interface.
- */
 interface RuleEngine {
     val backendName: String
-    fun evaluateRawBill(source: String, rawText: String): RuleMatchResult
+    fun evaluateRawBill(
+        source: String,
+        rawText: String,
+        customRules: List<CustomRuleEntity> = emptyList()
+    ): RuleMatchResult
 }
 
 data class RuleMatchResult(
@@ -22,27 +20,55 @@ data class RuleMatchResult(
     val confidence: Float = 0f,
     val recordType: RecordType = RecordType.EXPENSE,
     val amountCents: Long? = null,
-    val merchant: String = ""
+    val merchant: String = "",
+    val tags: List<String> = emptyList()
 )
 
 class LocalKotlinRuleEngine : RuleEngine {
-    override val backendName: String = "Local Kotlin (Rust Core Ready)"
+    override val backendName: String = "Local Kotlin + Custom Rules (Rust Ready)"
 
     private val amountRegex = Regex("(?:¥|￥|RMB|人民币)?\\s*(\\d{1,7}(?:\\.\\d{1,2})?)\\s*元?")
 
-    override fun evaluateRawBill(source: String, rawText: String): RuleMatchResult {
+    override fun evaluateRawBill(
+        source: String,
+        rawText: String,
+        customRules: List<CustomRuleEntity>
+    ): RuleMatchResult {
         val text = rawText.trim()
         val lower = text.lowercase()
+        val amountCents = extractAmountCents(text)
+        val merchant = extractMerchant(text)
 
+        // 1. Evaluate user / AI-authored custom rules first (highest priority)
+        for (rule in customRules) {
+            if (!rule.enabled || rule.pattern.isBlank()) continue
+            val isHit = if (rule.isRegex) {
+                runCatching { Regex(rule.pattern, RegexOption.IGNORE_CASE).containsMatchIn(text) }
+                    .getOrDefault(false)
+            } else {
+                lower.contains(rule.pattern.lowercase())
+            }
+            if (isHit) {
+                return RuleMatchResult(
+                    matched = true,
+                    category = rule.targetCategory,
+                    ruleName = "${rule.createdBy}:${rule.name}",
+                    confidence = 0.96f,
+                    recordType = rule.recordType,
+                    amountCents = amountCents,
+                    merchant = merchant,
+                    tags = rule.targetTags
+                )
+            }
+        }
+
+        // 2. Fallback to built-in rules
         val isIncome = lower.contains("收款") || lower.contains("收入") ||
             lower.contains("到账") || lower.contains("退款") || lower.contains("红包")
         val recordType = if (isIncome) RecordType.INCOME else RecordType.EXPENSE
 
-        val amountCents = extractAmountCents(text)
-        val merchant = extractMerchant(text)
-
         val (matched, category, ruleName, confidence) = when {
-            isIncome && (lower.contains("红包")) ->
+            isIncome && lower.contains("红包") ->
                 Quad(true, "红包", "builtin_income_redpacket", 0.92f)
             isIncome && (lower.contains("工资") || lower.contains("薪资")) ->
                 Quad(true, "工资", "builtin_income_salary", 0.95f)

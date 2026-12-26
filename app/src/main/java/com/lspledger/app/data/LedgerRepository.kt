@@ -25,10 +25,70 @@ class LedgerRepository(context: Context) {
     private val _rawEvents = MutableStateFlow<List<RawEventItem>>(emptyList())
     val rawEvents: StateFlow<List<RawEventItem>> = _rawEvents.asStateFlow()
 
+    private val _customRules = MutableStateFlow<List<CustomRuleEntity>>(emptyList())
+    val customRules: StateFlow<List<CustomRuleEntity>> = _customRules.asStateFlow()
+
+    private val _correctionLogs = MutableStateFlow<List<CorrectionLogItem>>(emptyList())
+    val correctionLogs: StateFlow<List<CorrectionLogItem>> = _correctionLogs.asStateFlow()
+
     suspend fun refreshAll() = withContext(Dispatchers.IO) {
         _categories.value = queryCategories()
         _transactions.value = queryTransactions()
         _rawEvents.value = queryRawEvents()
+        _customRules.value = queryCustomRules()
+        _correctionLogs.value = queryCorrectionLogs()
+    }
+
+    fun recordCorrectionSync(
+        transactionId: Long?,
+        rawText: String,
+        oldCategory: String,
+        newCategory: String
+    ) {
+        val db = dbHelper.writableDatabase
+        val values = ContentValues().apply {
+            if (transactionId != null) put("transaction_id", transactionId) else putNull("transaction_id")
+            put("raw_text", rawText)
+            put("old_category", oldCategory)
+            put("new_category", newCategory)
+            put("created_at", System.currentTimeMillis())
+        }
+        db.insert("correction_logs", null, values)
+        LedgerEventBus.notifyChanged()
+    }
+
+    fun queryCustomRulesSync(): List<CustomRuleEntity> = queryCustomRules()
+
+    suspend fun addCustomRule(rule: CustomRuleEntity): Long = withContext(Dispatchers.IO) {
+        val db = dbHelper.writableDatabase
+        val values = ContentValues().apply {
+            put("name", rule.name.trim())
+            put("pattern", rule.pattern.trim())
+            put("is_regex", if (rule.isRegex) 1 else 0)
+            put("record_type", rule.recordType.dbValue)
+            put("target_category", rule.targetCategory.trim())
+            put("target_tags", rule.targetTags.map { it.trim() }.filter { it.isNotEmpty() }.joinToString(","))
+            put("priority", rule.priority)
+            put("enabled", if (rule.enabled) 1 else 0)
+            put("created_by", rule.createdBy)
+            put("created_at", System.currentTimeMillis())
+        }
+        val id = db.insert("custom_rules", null, values)
+        _customRules.value = queryCustomRules()
+        id
+    }
+
+    suspend fun toggleCustomRule(id: Long, enabled: Boolean) = withContext(Dispatchers.IO) {
+        val db = dbHelper.writableDatabase
+        val values = ContentValues().apply { put("enabled", if (enabled) 1 else 0) }
+        db.update("custom_rules", values, "id = ?", arrayOf(id.toString()))
+        _customRules.value = queryCustomRules()
+    }
+
+    suspend fun deleteCustomRule(id: Long) = withContext(Dispatchers.IO) {
+        val db = dbHelper.writableDatabase
+        db.delete("custom_rules", "id = ?", arrayOf(id.toString()))
+        _customRules.value = queryCustomRules()
     }
 
     fun addTransactionSync(
@@ -295,6 +355,62 @@ class LedgerRepository(context: Context) {
                         confidence = cursor.getFloat(5),
                         status = cursor.getString(6) ?: "",
                         createdAt = cursor.getLong(7)
+                    )
+                )
+            }
+        }
+        return list
+    }
+
+    private fun queryCustomRules(): List<CustomRuleEntity> {
+        val db = dbHelper.readableDatabase
+        val list = mutableListOf<CustomRuleEntity>()
+        db.rawQuery(
+            """
+            SELECT id, name, pattern, is_regex, record_type, target_category, target_tags, priority, enabled, created_by, created_at
+            FROM custom_rules
+            ORDER BY priority ASC, id DESC
+            """.trimIndent(),
+            null
+        ).use { cursor ->
+            while (cursor.moveToNext()) {
+                val rawTags = cursor.getString(6) ?: ""
+                list.add(
+                    CustomRuleEntity(
+                        id = cursor.getLong(0),
+                        name = cursor.getString(1),
+                        pattern = cursor.getString(2),
+                        isRegex = cursor.getInt(3) == 1,
+                        recordType = RecordType.fromDb(cursor.getString(4)),
+                        targetCategory = cursor.getString(5),
+                        targetTags = rawTags.split(",").map { it.trim() }.filter { it.isNotEmpty() },
+                        priority = cursor.getInt(7),
+                        enabled = cursor.getInt(8) == 1,
+                        createdBy = cursor.getString(9) ?: "USER",
+                        createdAt = cursor.getLong(10)
+                    )
+                )
+            }
+        }
+        return list
+    }
+
+    private fun queryCorrectionLogs(limit: Int = 20): List<CorrectionLogItem> {
+        val db = dbHelper.readableDatabase
+        val list = mutableListOf<CorrectionLogItem>()
+        db.rawQuery(
+            "SELECT id, transaction_id, raw_text, old_category, new_category, created_at FROM correction_logs ORDER BY created_at DESC LIMIT ?",
+            arrayOf(limit.toString())
+        ).use { cursor ->
+            while (cursor.moveToNext()) {
+                list.add(
+                    CorrectionLogItem(
+                        id = cursor.getLong(0),
+                        transactionId = if (cursor.isNull(1)) null else cursor.getLong(1),
+                        rawText = cursor.getString(2) ?: "",
+                        oldCategory = cursor.getString(3) ?: "",
+                        newCategory = cursor.getString(4) ?: "",
+                        createdAt = cursor.getLong(5)
                     )
                 )
             }

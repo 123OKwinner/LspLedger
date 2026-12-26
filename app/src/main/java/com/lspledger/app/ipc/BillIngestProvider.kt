@@ -63,7 +63,8 @@ class BillIngestProvider : ContentProvider() {
         val engine = LocalKotlinRuleEngine()
         val prefs = AppPreferences(ctx)
 
-        val match = engine.evaluateRawBill(source, rawText)
+        val customRules = repo.queryCustomRulesSync()
+        val match = engine.evaluateRawBill(source, rawText, customRules)
         val amountCents = match.amountCents
 
         if (repo.isDuplicateRecentEventSync(source, amountCents, rawText)) {
@@ -96,7 +97,7 @@ class BillIngestProvider : ContentProvider() {
                 type = match.recordType,
                 amountCents = amountCents,
                 categoryId = catId,
-                tags = listOf(sourceToTag(source), "自动记账"),
+                tags = (listOf(sourceToTag(source), "自动记账") + match.tags).distinct(),
                 note = match.merchant,
                 source = source
             )

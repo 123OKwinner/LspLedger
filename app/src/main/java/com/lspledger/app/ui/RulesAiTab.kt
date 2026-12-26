@@ -1,0 +1,513 @@
+package com.lspledger.app.ui
+
+import android.os.Bundle
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.lspledger.app.data.AiConfig
+import com.lspledger.app.data.CategoryEntity
+import com.lspledger.app.data.CorrectionLogItem
+import com.lspledger.app.data.CustomRuleEntity
+import com.lspledger.app.data.RawEventItem
+import com.lspledger.app.data.RecordType
+import com.lspledger.app.data.formatCents
+import com.lspledger.app.engine.AiRuleGenerator
+import com.lspledger.app.engine.AiRuleResult
+import com.lspledger.app.engine.LocalKotlinRuleEngine
+import com.lspledger.app.ipc.BillIngestProvider
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import top.yukonga.miuix.kmp.basic.BasicComponent
+import top.yukonga.miuix.kmp.basic.Button
+import top.yukonga.miuix.kmp.basic.Card
+import top.yukonga.miuix.kmp.basic.SmallTitle
+import top.yukonga.miuix.kmp.basic.Text
+import top.yukonga.miuix.kmp.basic.TextField
+import top.yukonga.miuix.kmp.theme.MiuixTheme
+
+@Composable
+fun RulesAiSection(
+    ruleEngine: LocalKotlinRuleEngine,
+    aiConfig: AiConfig,
+    categories: List<CategoryEntity>,
+    customRules: List<CustomRuleEntity>,
+    rawEvents: List<RawEventItem>,
+    correctionLogs: List<CorrectionLogItem>,
+    onSaveAiConfig: (baseUrl: String, model: String, apiKey: String) -> Unit,
+    onAddRule: (CustomRuleEntity) -> Unit,
+    onToggleRule: (Long, Boolean) -> Unit,
+    onDeleteRule: (Long) -> Unit,
+    onRefreshAll: () -> Unit
+) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+
+    var testBillInput by remember { mutableStateOf("美团外卖支付 28.50 元") }
+    var lastDispatchResult by remember { mutableStateOf<String?>(null) }
+
+    var showAiConfigEditor by remember { mutableStateOf(false) }
+    var baseUrlInput by remember(aiConfig) { mutableStateOf(aiConfig.baseUrl) }
+    var modelInput by remember(aiConfig) { mutableStateOf(aiConfig.model) }
+    var apiKeyInput by remember(aiConfig) { mutableStateOf(aiConfig.apiKey) }
+
+    var showManualRuleForm by remember { mutableStateOf(false) }
+    var manualName by remember { mutableStateOf("") }
+    var manualPattern by remember { mutableStateOf("") }
+    var manualCategory by remember { mutableStateOf("餐饮") }
+    var manualTypeIdx by remember { mutableIntStateOf(0) }
+
+    var aiLoading by remember { mutableStateOf(false) }
+    var aiStatusMsg by remember { mutableStateOf<String?>(null) }
+    var draftRules by remember { mutableStateOf<List<CustomRuleEntity>>(emptyList()) }
+
+    fun triggerAiForSample(sample: String) {
+        scope.launch {
+            aiLoading = true
+            aiStatusMsg = "正在请求 AI 分析样本并编写本地规则..."
+            draftRules = emptyList()
+            when (val res = AiRuleGenerator.generateRuleForSample(aiConfig, sample, categories, correctionLogs)) {
+                is AiRuleResult.Success -> {
+                    draftRules = res.rules
+                    aiStatusMsg = "AI 已生成 ${res.rules.size} 条本地规则，请预览后点击确认启用"
+                }
+                is AiRuleResult.Failure -> {
+                    aiStatusMsg = res.message
+                }
+            }
+            aiLoading = false
+        }
+    }
+
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        // 1. AI Config Card
+        SmallTitle(text = "AI 规则工程师（OpenAI 兼容接口）")
+        Card(modifier = Modifier.fillMaxWidth()) {
+            BasicComponent(
+                title = "AI 接口配置",
+                summary = if (aiConfig.isConfigured) {
+                    "已配置：${aiConfig.model}（点击展开修改）"
+                } else {
+                    "未配置 API Key（支持 DeepSeek / OpenAI / 本地 Ollama，点击配置）"
+                },
+                onClick = { showAiConfigEditor = !showAiConfigEditor }
+            )
+            if (showAiConfigEditor) {
+                Column(
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    TextField(
+                        value = baseUrlInput,
+                        onValueChange = { baseUrlInput = it },
+                        label = "Base URL（如 https://api.deepseek.com/v1）",
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    TextField(
+                        value = modelInput,
+                        onValueChange = { modelInput = it },
+                        label = "模型名（如 deepseek-chat / gpt-4o-mini）",
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    TextField(
+                        value = apiKeyInput,
+                        onValueChange = { apiKeyInput = it },
+                        label = "API Key（仅保存在本地）",
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    Button(
+                        onClick = {
+                            onSaveAiConfig(baseUrlInput, modelInput, apiKeyInput)
+                            showAiConfigEditor = false
+                            aiStatusMsg = "AI 配置已保存在本地"
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text(text = "保存本地 AI 配置", fontSize = 14.sp)
+                    }
+                }
+            }
+        }
+
+        // 2. Sandbox & AI Authoring
+        SmallTitle(text = "规则沙盒与 AI 生成")
+        val matchResult = remember(testBillInput, customRules) {
+            ruleEngine.evaluateRawBill("SANDBOX", testBillInput, customRules)
+        }
+        Card(modifier = Modifier.fillMaxWidth()) {
+            Column(
+                modifier = Modifier.padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                TextField(
+                    value = testBillInput,
+                    onValueChange = { testBillInput = it },
+                    label = "模拟原始账单文本",
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Text(
+                    text = buildString {
+                        if (matchResult.matched) {
+                            append("命中：${matchResult.ruleName} → 「${matchResult.category}」")
+                        } else {
+                            append("未命中规则 → 将从底部弹出悬浮窗确认")
+                        }
+                        matchResult.amountCents?.let { append(" · ¥${formatCents(it)}") }
+                        append(" · 置信度 ${(matchResult.confidence * 100).toInt()}%")
+                    },
+                    fontSize = 13.sp,
+                    color = if (matchResult.matched) MiuixTheme.colorScheme.primary else MiuixTheme.colorScheme.onSurfaceVariantSummary
+                )
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Button(
+                        onClick = {
+                            scope.launch {
+                                val status = withContext(Dispatchers.IO) {
+                                    val extras = Bundle().apply {
+                                        putString(BillIngestProvider.KEY_SOURCE, "SANDBOX")
+                                        putString(BillIngestProvider.KEY_RAW_TEXT, testBillInput)
+                                    }
+                                    val reply = context.contentResolver.call(
+                                        BillIngestProvider.CONTENT_URI,
+                                        BillIngestProvider.METHOD_INGEST_BILL,
+                                        null,
+                                        extras
+                                    )
+                                    reply?.getString(BillIngestProvider.KEY_STATUS) ?: "ERROR"
+                                }
+                                lastDispatchResult = "投递结果：$status"
+                                onRefreshAll()
+                            }
+                        },
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Text(text = "模拟 Hook 投递", fontSize = 13.sp)
+                    }
+                    Button(
+                        onClick = {
+                            testBillInput = "微信支付 巷口杂货铺消费 ${(10..99).random()}.${(10..99).random()} 元"
+                        }
+                    ) {
+                        Text(text = "换未知样本", fontSize = 13.sp)
+                    }
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Button(
+                        onClick = { if (!aiLoading) triggerAiForSample(testBillInput) },
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Text(
+                            text = if (aiLoading) "AI 生成中..." else "AI 为此样本写规则",
+                            fontSize = 13.sp
+                        )
+                    }
+                    Button(
+                        onClick = {
+                            if (aiLoading) return@Button
+                            scope.launch {
+                                aiLoading = true
+                                aiStatusMsg = "正在分析你的 ${correctionLogs.size} 条纠偏习惯..."
+                                draftRules = emptyList()
+                                when (val res = AiRuleGenerator.generateRulesFromHabits(aiConfig, categories, correctionLogs)) {
+                                    is AiRuleResult.Success -> {
+                                        draftRules = res.rules
+                                        aiStatusMsg = "AI 按你的习惯生成了 ${res.rules.size} 条规则"
+                                    }
+                                    is AiRuleResult.Failure -> aiStatusMsg = res.message
+                                }
+                                aiLoading = false
+                            }
+                        },
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Text(text = "按习惯生成 (${correctionLogs.size})", fontSize = 13.sp)
+                    }
+                }
+
+                if (lastDispatchResult != null) {
+                    Text(
+                        text = lastDispatchResult!!,
+                        fontSize = 12.sp,
+                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary
+                    )
+                }
+                if (aiStatusMsg != null) {
+                    Text(
+                        text = aiStatusMsg!!,
+                        fontSize = 12.sp,
+                        color = MiuixTheme.colorScheme.primary
+                    )
+                }
+            }
+        }
+
+        // 3. AI Draft Rules Preview & Backtest
+        if (draftRules.isNotEmpty()) {
+            SmallTitle(text = "AI 生成的规则草稿（回测确认）")
+            draftRules.forEach { draft ->
+                val backtest = ruleEngine.evaluateRawBill("BACKTEST", testBillInput, listOf(draft))
+                Card(modifier = Modifier.fillMaxWidth()) {
+                    Column(
+                        modifier = Modifier.padding(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Text(
+                            text = "${draft.name} → ${draft.recordType.label}「${draft.targetCategory}」",
+                            fontSize = 15.sp,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                        Text(
+                            text = "匹配条件：${if (draft.isRegex) "正则" else "关键词"}「${draft.pattern}」",
+                            fontSize = 13.sp,
+                            color = MiuixTheme.colorScheme.onSurfaceVariantSummary
+                        )
+                        Text(
+                            text = if (backtest.matched) "沙盒回测：✅ 命中当前样本" else "沙盒回测：当前沙盒样本未命中（可能针对历史纠偏样本）",
+                            fontSize = 12.sp,
+                            color = if (backtest.matched) Color(0xFF00A86B) else MiuixTheme.colorScheme.onSurfaceVariantSummary
+                        )
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Button(
+                                onClick = {
+                                    onAddRule(draft)
+                                    draftRules = draftRules - draft
+                                    aiStatusMsg = "已启用 AI 规则「${draft.name}」"
+                                }
+                            ) {
+                                Text(text = "确认启用规则", fontSize = 13.sp)
+                            }
+                            Button(onClick = { draftRules = draftRules - draft }) {
+                                Text(text = "丢弃", fontSize = 13.sp)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // 4. Local Custom / AI Rules List
+        SmallTitle(text = "我的本地规则库 (${customRules.size})")
+        Card(modifier = Modifier.fillMaxWidth()) {
+            BasicComponent(
+                title = "+ 手动新增一条本地规则",
+                summary = "无需 AI 也能直接添加关键词自动分类规则",
+                onClick = { showManualRuleForm = !showManualRuleForm }
+            )
+            if (showManualRuleForm) {
+                Column(
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    MiuixSegmentedSwitch(
+                        options = listOf("支出规则", "收入规则"),
+                        selectedIndex = manualTypeIdx,
+                        onSelect = { manualTypeIdx = it }
+                    )
+                    TextField(
+                        value = manualName,
+                        onValueChange = { manualName = it },
+                        label = "规则名称（如 巷口杂货铺）",
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    TextField(
+                        value = manualPattern,
+                        onValueChange = { manualPattern = it },
+                        label = "匹配关键词（如 巷口杂货铺）",
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    TextField(
+                        value = manualCategory,
+                        onValueChange = { manualCategory = it },
+                        label = "目标分类名（如 购物 / 餐饮）",
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    Button(
+                        onClick = {
+                            if (manualName.isNotBlank() && manualPattern.isNotBlank() && manualCategory.isNotBlank()) {
+                                onAddRule(
+                                    CustomRuleEntity(
+                                        name = manualName.trim(),
+                                        pattern = manualPattern.trim(),
+                                        isRegex = false,
+                                        recordType = if (manualTypeIdx == 0) RecordType.EXPENSE else RecordType.INCOME,
+                                        targetCategory = manualCategory.trim(),
+                                        createdBy = "USER"
+                                    )
+                                )
+                                manualName = ""
+                                manualPattern = ""
+                                showManualRuleForm = false
+                            }
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text(text = "保存到本地规则库", fontSize = 14.sp)
+                    }
+                }
+            }
+        }
+
+        customRules.forEach { rule ->
+            Card(modifier = Modifier.fillMaxWidth()) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(14.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(3.dp)
+                    ) {
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = rule.name,
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                            Box(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(6.dp))
+                                    .background(MiuixTheme.colorScheme.surfaceVariant)
+                                    .padding(horizontal = 6.dp, vertical = 1.dp)
+                            ) {
+                                Text(
+                                    text = if (rule.createdBy == "AI") "AI 生成" else "手动",
+                                    fontSize = 10.sp,
+                                    color = MiuixTheme.colorScheme.primary
+                                )
+                            }
+                        }
+                        Text(
+                            text = "${if (rule.isRegex) "正则" else "关键词"}「${rule.pattern}」→ ${rule.targetCategory}",
+                            fontSize = 12.sp,
+                            color = MiuixTheme.colorScheme.onSurfaceVariantSummary
+                        )
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Text(
+                            text = if (rule.enabled) "已启用" else "已停用",
+                            fontSize = 12.sp,
+                            color = if (rule.enabled) Color(0xFF00A86B) else MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                            modifier = Modifier
+                                .clickable { onToggleRule(rule.id, !rule.enabled) }
+                                .padding(4.dp)
+                        )
+                        Text(
+                            text = "删除",
+                            fontSize = 12.sp,
+                            color = Color(0xFFE53935),
+                            modifier = Modifier
+                                .clickable { onDeleteRule(rule.id) }
+                                .padding(4.dp)
+                        )
+                    }
+                }
+            }
+        }
+
+        // 5. Recent Raw Captured Events
+        SmallTitle(text = "最近捕获的原始事件 (${rawEvents.size})")
+        if (rawEvents.isEmpty()) {
+            Card(modifier = Modifier.fillMaxWidth()) {
+                BasicComponent(
+                    title = "暂无捕获事件",
+                    summary = "启用 LSPosed 模块后，微信/支付宝/云闪付交易通知或上方模拟投递都会显示在这里"
+                )
+            }
+        } else {
+            rawEvents.take(15).forEach { ev ->
+                Card(modifier = Modifier.fillMaxWidth()) {
+                    Column(
+                        modifier = Modifier.padding(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text(
+                                text = "${ev.source} · ${ev.status}",
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MiuixTheme.colorScheme.primary
+                            )
+                            Text(
+                                text = formatTimeShort(ev.createdAt),
+                                fontSize = 11.sp,
+                                color = MiuixTheme.colorScheme.onSurfaceVariantSummary
+                            )
+                        }
+                        Text(text = ev.rawText, fontSize = 13.sp)
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = "推荐：${ev.matchedCategory} · ${(ev.confidence * 100).toInt()}%",
+                                fontSize = 12.sp,
+                                color = MiuixTheme.colorScheme.onSurfaceVariantSummary
+                            )
+                            Text(
+                                text = "AI 写规则 →",
+                                fontSize = 12.sp,
+                                color = MiuixTheme.colorScheme.primary,
+                                modifier = Modifier
+                                    .clickable {
+                                        testBillInput = ev.rawText
+                                        if (!aiLoading) triggerAiForSample(ev.rawText)
+                                    }
+                                    .padding(4.dp)
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        Spacer(modifier = Modifier.height(4.dp))
+    }
+}
