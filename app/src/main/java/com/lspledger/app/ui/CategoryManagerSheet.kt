@@ -183,20 +183,12 @@ fun CategoryManagerOverlay(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         val previewColor = parseHexColor(selectedColor)
-                        Box(
-                            modifier = Modifier
-                                .size(44.dp)
-                                .clip(RoundedCornerShape(12.dp))
-                                .background(previewColor.copy(alpha = 0.16f)),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(
-                                imageVector = CategoryIcons.resolve(selectedIconKey, nameInput),
-                                contentDescription = null,
-                                tint = previewColor,
-                                modifier = Modifier.size(22.dp)
-                            )
-                        }
+                        Icon(
+                            imageVector = CategoryIcons.resolve(selectedIconKey, nameInput),
+                            contentDescription = null,
+                            tint = previewColor,
+                            modifier = Modifier.size(26.dp)
+                        )
                         TextField(
                             value = nameInput,
                             onValueChange = { nameInput = it },
@@ -323,21 +315,13 @@ fun CategoryManagerOverlay(
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Box(
-                                        modifier = Modifier
-                                            .size(30.dp)
-                                            .clip(RoundedCornerShape(8.dp))
-                                            .background(catColor.copy(alpha = 0.16f)),
-                                        contentAlignment = Alignment.Center
-                                    ) {
-                                        Icon(
-                                            imageVector = CategoryIcons.resolve(cat.iconKey, cat.name),
-                                            contentDescription = cat.name,
-                                            tint = catColor,
-                                            modifier = Modifier.size(17.dp)
-                                        )
-                                    }
-                                    Spacer(modifier = Modifier.width(10.dp))
+                                    Icon(
+                                        imageVector = CategoryIcons.resolve(cat.iconKey, cat.name),
+                                        contentDescription = cat.name,
+                                        tint = catColor,
+                                        modifier = Modifier.size(22.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(12.dp))
                                     Text(text = cat.name, fontSize = 14.sp, fontWeight = FontWeight.Medium)
                                 }
                                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {

@@ -238,21 +238,13 @@ fun StatsSection(
                                 modifier = Modifier.fillMaxWidth(),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(34.dp)
-                                        .clip(RoundedCornerShape(10.dp))
-                                        .background(color.copy(alpha = 0.16f)),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Icon(
-                                        imageVector = CategoryIcons.resolve(stat.iconKey, stat.categoryName),
-                                        contentDescription = stat.categoryName,
-                                        tint = color,
-                                        modifier = Modifier.size(18.dp)
-                                    )
-                                }
-                                Spacer(modifier = Modifier.width(10.dp))
+                                Icon(
+                                    imageVector = CategoryIcons.resolve(stat.iconKey, stat.categoryName),
+                                    contentDescription = stat.categoryName,
+                                    tint = color,
+                                    modifier = Modifier.size(22.dp)
+                                )
+                                Spacer(modifier = Modifier.width(12.dp))
                                 Column(modifier = Modifier.weight(1f)) {
                                     Row(
                                         modifier = Modifier.fillMaxWidth(),
@@ -296,66 +288,7 @@ fun StatsSection(
 
         // 4. Last 7 days expense trend
         SmallTitle(text = "近 7 天支出趋势")
-        Card(modifier = Modifier.fillMaxWidth()) {
-            val values = daily7Stats.map { it.expenseCents }
-            val sum7 = values.sum()
-            val maxVal = max(values.maxOrNull() ?: 0L, 1L)
-            val barColor = Color(0xFFFF6B6B)
-
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(16.dp)
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    Text(
-                        text = "近 7 天合计 ¥${formatCents(sum7)}",
-                        fontSize = 13.sp,
-                        fontWeight = FontWeight.Medium
-                    )
-                    Text(
-                        text = "日均 ¥${formatCents(sum7 / 7)}",
-                        fontSize = 12.sp,
-                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary
-                    )
-                }
-                Spacer(modifier = Modifier.height(12.dp))
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(110.dp),
-                    horizontalArrangement = Arrangement.SpaceEvenly,
-                    verticalAlignment = Alignment.Bottom
-                ) {
-                    daily7Stats.forEachIndexed { idx, day ->
-                        val v = values[idx]
-                        val ratio = (v.toFloat() / maxVal.toFloat()).coerceIn(0f, 1f)
-                        Column(
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.Bottom,
-                            modifier = Modifier.weight(1f)
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .width(18.dp)
-                                    .height((ratio * 76f).dp.coerceAtLeast(if (v > 0) 6.dp else 3.dp))
-                                    .clip(RoundedCornerShape(topStart = 5.dp, topEnd = 5.dp))
-                                    .background(if (v > 0) barColor else MiuixTheme.colorScheme.surfaceVariant)
-                            )
-                            Spacer(modifier = Modifier.height(6.dp))
-                            Text(
-                                text = day.dayLabel,
-                                fontSize = 11.sp,
-                                color = MiuixTheme.colorScheme.onSurfaceVariantSummary
-                            )
-                        }
-                    }
-                }
-            }
-        }
+        WeeklyExpenseTrendCard(daily7Stats = daily7Stats)
 
         // 5. Last 30 days (1 month) expense trend
         SmallTitle(text = "近 1 个月支出趋势（30 天）")
@@ -448,6 +381,73 @@ fun StatsSection(
                         fontSize = 11.sp,
                         color = MiuixTheme.colorScheme.onSurfaceVariantSummary
                     )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun WeeklyExpenseTrendCard(
+    daily7Stats: List<DailyStat>,
+    modifier: Modifier = Modifier
+) {
+    Card(modifier = modifier.fillMaxWidth()) {
+        val values = daily7Stats.map { it.expenseCents }
+        val sum7 = values.sum()
+        val maxVal = max(values.maxOrNull() ?: 0L, 1L)
+        val barColor = Color(0xFFFF6B6B)
+
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(16.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Text(
+                    text = "近 7 天支出 ¥${formatCents(sum7)}",
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.Medium
+                )
+                Text(
+                    text = "日均 ¥${formatCents(sum7 / 7)}",
+                    fontSize = 12.sp,
+                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary
+                )
+            }
+            Spacer(modifier = Modifier.height(12.dp))
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(104.dp),
+                horizontalArrangement = Arrangement.SpaceEvenly,
+                verticalAlignment = Alignment.Bottom
+            ) {
+                daily7Stats.forEachIndexed { idx, day ->
+                    val v = values[idx]
+                    val ratio = (v.toFloat() / maxVal.toFloat()).coerceIn(0f, 1f)
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.Bottom,
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .width(18.dp)
+                                .height((ratio * 72f).dp.coerceAtLeast(if (v > 0) 6.dp else 3.dp))
+                                .clip(RoundedCornerShape(topStart = 5.dp, topEnd = 5.dp))
+                                .background(if (v > 0) barColor else MiuixTheme.colorScheme.surfaceVariant)
+                        )
+                        Spacer(modifier = Modifier.height(6.dp))
+                        Text(
+                            text = day.dayLabel,
+                            fontSize = 11.sp,
+                            color = MiuixTheme.colorScheme.onSurfaceVariantSummary
+                        )
+                    }
                 }
             }
         }

@@ -79,6 +79,7 @@ import com.lspledger.app.ui.DataSyncSection
 import com.lspledger.app.ui.LspLedgerTheme
 import com.lspledger.app.ui.RulesAiSection
 import com.lspledger.app.ui.StatsSection
+import com.lspledger.app.ui.WeeklyExpenseTrendCard
 import com.lspledger.app.ui.formatTimeShort
 import com.lspledger.app.ui.parseHexColor
 import kotlinx.coroutines.launch
@@ -313,6 +314,10 @@ private fun LspLedgerRootScreen() {
                                     xposedActive = xposedStatus.active,
                                     txCount = monthTransactions.size
                                 )
+                            }
+
+                            item(key = "weekly_trend") {
+                                WeeklyExpenseTrendCard(daily7Stats = daily7Stats)
                             }
 
                             item(key = "tx_title") { SmallTitle(text = "最近账单 (${transactions.size})") }
@@ -615,21 +620,13 @@ private fun TransactionRowCard(
                 verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier.weight(1f)
             ) {
-                Box(
-                    modifier = Modifier
-                        .size(42.dp)
-                        .clip(RoundedCornerShape(13.dp))
-                        .background(badgeColor.copy(alpha = 0.16f)),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        imageVector = CategoryIcons.resolve(item.categoryIconKey, item.categoryName),
-                        contentDescription = item.categoryName,
-                        tint = badgeColor,
-                        modifier = Modifier.size(21.dp)
-                    )
-                }
-                Spacer(modifier = Modifier.width(12.dp))
+                Icon(
+                    imageVector = CategoryIcons.resolve(item.categoryIconKey, item.categoryName),
+                    contentDescription = item.categoryName,
+                    tint = badgeColor,
+                    modifier = Modifier.size(24.dp)
+                )
+                Spacer(modifier = Modifier.width(14.dp))
                 Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
