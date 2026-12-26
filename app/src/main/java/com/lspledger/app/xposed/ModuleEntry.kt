@@ -8,8 +8,10 @@ import java.util.concurrent.ConcurrentHashMap
 /**
  * Modern Xposed API (libxposed API 102) entrypoint for LspLedger.
  *
- * Keeps a minimal scope (WeChat, Alipay, UnionPay), checks process names explicitly,
- * and delegates target-specific hook installation with defensive fallbacks.
+ * Routes each supported payment app to its dedicated core payment hook strategy:
+ * - WeChat: WCDB SQLiteDatabase.insertWithOnConflict (message & AppMessage tables) + Notification fallback
+ * - Alipay: SyncMessage.getData() long-link message box + Notification fallback
+ * - UnionPay: NotificationHookStrategy
  */
 class ModuleEntry : XposedModule() {
 
@@ -42,8 +44,22 @@ class ModuleEntry : XposedModule() {
         }
 
         try {
-            NotificationHookStrategy(this, sourceTag).install()
-            log(Log.INFO, TAG, "event=hooks_installed package=$pkg source=$sourceTag")
+            when (pkg) {
+                PKG_WECHAT -> {
+                    val wcdbOk = WeChatDatabaseHookStrategy(this, param.classLoader).install()
+                    NotificationHookStrategy(this, sourceTag).install()
+                    log(Log.INFO, TAG, "event=wechat_hooks_ready wcdb=$wcdbOk")
+                }
+                PKG_ALIPAY -> {
+                    val syncOk = AlipaySyncHookStrategy(this, param.classLoader).install()
+                    NotificationHookStrategy(this, sourceTag).install()
+                    log(Log.INFO, TAG, "event=alipay_hooks_ready syncMessage=$syncOk")
+                }
+                else -> {
+                    NotificationHookStrategy(this, sourceTag).install()
+                    log(Log.INFO, TAG, "event=generic_hooks_ready package=$pkg source=$sourceTag")
+                }
+            }
         } catch (t: Throwable) {
             installedPackages.remove(pkg)
             log(Log.ERROR, TAG, "event=install_failed package=$pkg process=$proc", t)
@@ -52,9 +68,11 @@ class ModuleEntry : XposedModule() {
 
     private companion object {
         const val TAG = "LspLedgerXposed"
+        const val PKG_WECHAT = "com.tencent.mm"
+        const val PKG_ALIPAY = "com.eg.android.AlipayGphone"
         val SUPPORTED_PACKAGES = mapOf(
-            "com.tencent.mm" to "WECHAT",
-            "com.eg.android.AlipayGphone" to "ALIPAY",
+            PKG_WECHAT to "WECHAT",
+            PKG_ALIPAY to "ALIPAY",
             "com.unionpay" to "UNIONPAY"
         )
     }
