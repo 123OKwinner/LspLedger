@@ -62,7 +62,6 @@ class BillIngestProvider : ContentProvider() {
 
         val repo = LedgerRepository(ctx)
         val engine = LocalKotlinRuleEngine()
-        val prefs = AppPreferences(ctx)
 
         val customRules = repo.queryCustomRulesSync()
         val match = engine.evaluateRawBill(source, rawText, customRules)
@@ -106,32 +105,8 @@ class BillIngestProvider : ContentProvider() {
             return result
         }
 
-        val silentEnabled = prefs.isSilentAutoRecordEnabled()
-        val highConfidence = match.matched && match.confidence >= AppPreferences.HIGH_CONFIDENCE_THRESHOLD
-
-        if (silentEnabled && highConfidence) {
-            val catId = repo.findCategoryIdByNameSync(match.category, match.recordType)
-            repo.addTransactionSync(
-                type = match.recordType,
-                amountCents = amountCents,
-                categoryId = catId,
-                tags = (listOf(sourceToTag(source), "自动记账") + match.tags).distinct(),
-                note = match.merchant,
-                source = source
-            )
-            repo.recordRawEventSync(
-                source = source,
-                rawText = rawText,
-                amountCents = amountCents,
-                matchedCategory = match.category,
-                confidence = match.confidence,
-                status = "AUTO_RECORDED"
-            )
-            val prefix = if (match.recordType == RecordType.EXPENSE) "-" else "+"
-            showToast(ctx, "LspLedger 已自动入账：${match.category} $prefix¥${formatCents(amountCents)}")
-            result.putBoolean(KEY_OK, true)
-            result.putString(KEY_STATUS, "AUTO_RECORDED")
-        } else if (Settings.canDrawOverlays(ctx)) {
+        // Always pop up the bottom confirmation sheet so the user confirms every bill before saving
+        if (Settings.canDrawOverlays(ctx)) {
             repo.recordRawEventSync(
                 source = source,
                 rawText = rawText,
@@ -158,7 +133,7 @@ class BillIngestProvider : ContentProvider() {
                 type = match.recordType,
                 amountCents = amountCents,
                 categoryId = catId,
-                tags = listOf(sourceToTag(source), "待确认"),
+                tags = (listOf(sourceToTag(source), "待确认") + match.tags).distinct(),
                 note = match.merchant,
                 source = source
             )
@@ -170,7 +145,7 @@ class BillIngestProvider : ContentProvider() {
                 confidence = match.confidence,
                 status = "AUTO_NO_OVERLAY_PERM"
             )
-            showToast(ctx, "LspLedger 已记录（授予悬浮窗权限可快捷确认分类）")
+            showToast(ctx, "LspLedger 已记录（授予悬浮窗权限可每次弹窗确认）")
             result.putBoolean(KEY_OK, true)
             result.putString(KEY_STATUS, "AUTO_NO_OVERLAY_PERM")
         }

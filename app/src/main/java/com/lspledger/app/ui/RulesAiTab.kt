@@ -217,12 +217,12 @@ fun RulesAiSection(
                 Text(
                     text = buildString {
                         if (matchResult.matched) {
-                            append("命中：${matchResult.ruleName} → 「${matchResult.category}」")
+                            append("推荐分类：${matchResult.ruleName} → 「${matchResult.category}」")
                         } else {
-                            append("未命中规则 → 将从底部弹出悬浮窗确认")
+                            append("未命中规则 → 默认「${matchResult.category}」")
                         }
                         matchResult.amountCents?.let { append(" · ¥${formatCents(it)}") }
-                        append(" · 置信度 ${(matchResult.confidence * 100).toInt()}%")
+                        append("（投递后弹出确认窗）")
                     },
                     fontSize = 13.sp,
                     color = if (matchResult.matched) MiuixTheme.colorScheme.primary else MiuixTheme.colorScheme.onSurfaceVariantSummary

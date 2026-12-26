@@ -700,18 +700,12 @@ private fun SettingsPage(
                 }
             }
 
-            item(key = "auto_title") { SmallTitle(text = "自动入账与交互") }
+            item(key = "auto_title") { SmallTitle(text = "弹窗与分类") }
             item(key = "auto_card") {
                 Card(modifier = Modifier.fillMaxWidth()) {
                     SuperSwitch(
-                        title = "高置信度静默自动入账",
-                        summary = "命中置信度 ≥ 85% 时静默入账，低置信度从底部弹出确认卡片",
-                        checked = silentAutoRecord,
-                        onCheckedChange = onToggleSilent
-                    )
-                    SuperSwitch(
                         title = "底部悬浮窗不透明模式",
-                        summary = "开启后悬浮窗为纯色高对比度背景，关闭后恢复半透明毛玻璃",
+                        summary = "每次捕获账单均弹窗确认；开启后为纯色不透明背景，关闭后为毛玻璃",
                         checked = overlayOpaque,
                         onCheckedChange = onToggleOpaque
                     )
