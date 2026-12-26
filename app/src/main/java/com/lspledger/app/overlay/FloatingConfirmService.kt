@@ -19,9 +19,9 @@ import android.view.View
 import android.view.WindowManager
 import android.view.animation.PathInterpolator
 import android.widget.EditText
-import android.widget.HorizontalScrollView
 import android.widget.ImageView
 import android.widget.LinearLayout
+import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
 import com.lspledger.app.data.AppPreferences
@@ -202,16 +202,22 @@ class FloatingConfirmService : Service() {
         }
         sheet.addView(summaryView)
 
-        // Category chips row (with crisp vector icons!)
-        val chipScroll = HorizontalScrollView(this).apply {
-            isHorizontalScrollBarEnabled = false
+        // Category 4-column grid (shows all categories at once without horizontal scrolling)
+        val gridContainer = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(0, 0, 0, dp(4))
         }
-        val chipRow = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            setPadding(0, 0, 0, dp(6))
+        val gridScroll = ScrollView(this).apply {
+            isVerticalScrollBarEnabled = false
+            addView(gridContainer)
         }
-        chipScroll.addView(chipRow)
-        sheet.addView(chipScroll)
+        sheet.addView(
+            gridScroll,
+            LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            )
+        )
 
         fun rebuildChipsAndTypeUi() {
             val isExpense = currentType == RecordType.EXPENSE
@@ -230,53 +236,81 @@ class FloatingConfirmService : Service() {
                 selectedCategory = filtered.firstOrNull { it.name == suggestedCategory } ?: filtered.firstOrNull()
             }
 
-            chipRow.removeAllViews()
-            filtered.forEach { cat ->
-                val isSelected = cat.id == selectedCategory?.id
-                val catColor = runCatching { Color.parseColor(cat.colorHex) }.getOrDefault(Color.parseColor("#5E89B3"))
-
-                val chip = LinearLayout(this).apply {
+            gridContainer.removeAllViews()
+            val columns = 4
+            val rows = filtered.chunked(columns)
+            rows.forEachIndexed { rowIdx, rowCats ->
+                val rowLayout = LinearLayout(this).apply {
                     orientation = LinearLayout.HORIZONTAL
-                    gravity = Gravity.CENTER_VERTICAL
-                    setPadding(dp(14), dp(10), dp(14), dp(10))
                     layoutParams = LinearLayout.LayoutParams(
-                        LinearLayout.LayoutParams.WRAP_CONTENT,
+                        LinearLayout.LayoutParams.MATCH_PARENT,
                         LinearLayout.LayoutParams.WRAP_CONTENT
-                    ).apply { rightMargin = dp(10) }
-                    background = GradientDrawable().apply {
-                        setColor(if (isSelected) Color.parseColor("#3D7EFF") else chipUnselectedBg)
-                        cornerRadius = dp(14).toFloat()
-                        if (!isSelected) setStroke(dp(1), glassBorderColor)
-                    }
-                    setOnClickListener {
-                        selectedCategory = cat
-                        rebuildChipsAndTypeUi()
+                    ).apply {
+                        if (rowIdx > 0) topMargin = dp(8)
                     }
                 }
 
-                val iconView = ImageView(this).apply {
-                    setImageDrawable(
-                        OverlayVectorIcon(
-                            iconKey = cat.iconKey,
-                            tintColor = if (isSelected) Color.WHITE else catColor,
-                            sizePx = dp(18)
+                for (colIdx in 0 until columns) {
+                    val cat = rowCats.getOrNull(colIdx)
+                    if (cat == null) {
+                        val spacer = View(this).apply {
+                            layoutParams = LinearLayout.LayoutParams(0, dp(1), 1f).apply {
+                                if (colIdx < columns - 1) rightMargin = dp(8)
+                            }
+                        }
+                        rowLayout.addView(spacer)
+                        continue
+                    }
+
+                    val isSelected = cat.id == selectedCategory?.id
+                    val catColor = runCatching { Color.parseColor(cat.colorHex) }.getOrDefault(Color.parseColor("#4D96FF"))
+
+                    val cell = LinearLayout(this).apply {
+                        orientation = LinearLayout.VERTICAL
+                        gravity = Gravity.CENTER
+                        setPadding(dp(4), dp(10), dp(4), dp(10))
+                        layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
+                            if (colIdx < columns - 1) rightMargin = dp(8)
+                        }
+                        background = GradientDrawable().apply {
+                            setColor(if (isSelected) Color.parseColor("#3D7EFF") else chipUnselectedBg)
+                            cornerRadius = dp(14).toFloat()
+                            if (!isSelected) setStroke(dp(1), glassBorderColor)
+                        }
+                        setOnClickListener {
+                            selectedCategory = cat
+                            rebuildChipsAndTypeUi()
+                        }
+                    }
+
+                    val iconView = ImageView(this).apply {
+                        setImageDrawable(
+                            OverlayVectorIcon(
+                                iconKey = cat.iconKey,
+                                tintColor = if (isSelected) Color.WHITE else catColor,
+                                sizePx = dp(20)
+                            )
                         )
-                    )
-                    layoutParams = LinearLayout.LayoutParams(dp(18), dp(18)).apply {
-                        rightMargin = dp(6)
+                        layoutParams = LinearLayout.LayoutParams(dp(20), dp(20)).apply {
+                            bottomMargin = dp(4)
+                        }
                     }
+
+                    val labelView = TextView(this).apply {
+                        text = cat.name
+                        setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+                        paint.isFakeBoldText = isSelected
+                        setTextColor(if (isSelected) Color.WHITE else primaryTextColor)
+                        maxLines = 1
+                        gravity = Gravity.CENTER
+                    }
+
+                    cell.addView(iconView)
+                    cell.addView(labelView)
+                    rowLayout.addView(cell)
                 }
 
-                val labelView = TextView(this).apply {
-                    text = cat.name
-                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
-                    paint.isFakeBoldText = isSelected
-                    setTextColor(if (isSelected) Color.WHITE else primaryTextColor)
-                }
-
-                chip.addView(iconView)
-                chip.addView(labelView)
-                chipRow.addView(chip)
+                gridContainer.addView(rowLayout)
             }
         }
 
