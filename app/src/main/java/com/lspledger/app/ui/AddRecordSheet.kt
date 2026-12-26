@@ -115,7 +115,8 @@ fun AddRecordOverlay(
                 ),
             contentAlignment = Alignment.BottomCenter
         ) {
-            Card(
+            GlassCard(
+                shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
                 modifier = Modifier
                     .fillMaxWidth()
                     .animateEnterExit(
@@ -124,12 +125,12 @@ fun AddRecordOverlay(
                                 dampingRatio = Spring.DampingRatioNoBouncy,
                                 stiffness = Spring.StiffnessMediumLow
                             ),
-                            initialOffsetY = { it / 2 }
-                        ) + fadeIn(animationSpec = tween(durationMillis = 220, easing = FastOutSlowInEasing)),
+                            initialOffsetY = { it }
+                        ),
                         exit = slideOutVertically(
                             animationSpec = tween(durationMillis = 200, easing = FastOutSlowInEasing),
-                            targetOffsetY = { it / 2 }
-                        ) + fadeOut(animationSpec = tween(durationMillis = 160, easing = FastOutSlowInEasing))
+                            targetOffsetY = { it }
+                        )
                     )
                     .clickable(
                         interactionSource = remember { MutableInteractionSource() },
@@ -138,7 +139,6 @@ fun AddRecordOverlay(
                     )
                     .navigationBarsPadding()
                     .imePadding()
-                    .padding(12.dp)
             ) {
                 Column(
                     modifier = Modifier
@@ -150,9 +150,12 @@ fun AddRecordOverlay(
                             )
                         )
                         .verticalScroll(rememberScrollState())
-                        .padding(16.dp),
+                        .padding(start = 20.dp, end = 20.dp, top = 12.dp, bottom = 20.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
+                    Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                        GlassSheetHandle()
+                    }
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,

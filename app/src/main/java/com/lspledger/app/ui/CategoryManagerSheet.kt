@@ -109,20 +109,21 @@ fun CategoryManagerOverlay(
                 ),
             contentAlignment = Alignment.BottomCenter
         ) {
-            Card(
+            GlassCard(
+                shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
                 modifier = Modifier
                     .fillMaxWidth()
                     .animateEnterExit(
                         enter = slideInVertically(
-                            initialOffsetY = { it / 2 },
+                            initialOffsetY = { it },
                             animationSpec = spring(
                                 dampingRatio = Spring.DampingRatioNoBouncy,
                                 stiffness = Spring.StiffnessMediumLow
                             )
                         ),
                         exit = slideOutVertically(
-                            targetOffsetY = { it / 2 },
-                            animationSpec = tween(180, easing = FastOutSlowInEasing)
+                            targetOffsetY = { it },
+                            animationSpec = tween(200, easing = FastOutSlowInEasing)
                         )
                     )
                     .clickable(
@@ -132,12 +133,11 @@ fun CategoryManagerOverlay(
                     )
                     .navigationBarsPadding()
                     .imePadding()
-                    .padding(12.dp)
             ) {
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .heightIn(max = 620.dp)
+                        .heightIn(max = 640.dp)
                         .verticalScroll(rememberScrollState())
                         .animateContentSize(
                             animationSpec = spring(
@@ -145,9 +145,12 @@ fun CategoryManagerOverlay(
                                 stiffness = Spring.StiffnessMediumLow
                             )
                         )
-                        .padding(16.dp),
+                        .padding(start = 20.dp, end = 20.dp, top = 12.dp, bottom = 20.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
+                    Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                        GlassSheetHandle()
+                    }
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,

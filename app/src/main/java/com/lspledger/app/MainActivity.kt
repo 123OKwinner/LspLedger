@@ -76,6 +76,8 @@ import com.lspledger.app.ui.AddRecordOverlay
 import com.lspledger.app.ui.CategoryIcons
 import com.lspledger.app.ui.CategoryManagerOverlay
 import com.lspledger.app.ui.DataSyncSection
+import com.lspledger.app.ui.GlassBackdrop
+import com.lspledger.app.ui.GlassCard
 import com.lspledger.app.ui.LspLedgerTheme
 import com.lspledger.app.ui.RulesAiSection
 import com.lspledger.app.ui.StatsSection
@@ -189,10 +191,12 @@ private fun LspLedgerRootScreen() {
         repository.computeLast30DaysStats(transactions)
     }
 
-    Box(modifier = Modifier.fillMaxSize()) {
+    GlassBackdrop(modifier = Modifier.fillMaxSize()) {
         Scaffold(
+            containerColor = Color.Transparent,
             topBar = {
                 TopAppBar(
+                    color = Color.Transparent,
                     title = when (selectedTab) {
                         0 -> "账单"
                         1 -> "统计"
@@ -514,7 +518,7 @@ private fun HeroSummaryCard(
     txCount: Int
 ) {
     val statusColor = if (xposedActive) Color(0xFF00A86B) else Color(0xFFFF9F43)
-    Card(modifier = Modifier.fillMaxWidth()) {
+    GlassCard(modifier = Modifier.fillMaxWidth()) {
         Column(modifier = Modifier.padding(20.dp)) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -607,7 +611,7 @@ private fun TransactionRowCard(
         Color(0xFF00A86B)
     }
 
-    Card(modifier = Modifier.fillMaxWidth()) {
+    GlassCard(modifier = Modifier.fillMaxWidth()) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()

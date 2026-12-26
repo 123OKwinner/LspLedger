@@ -392,7 +392,7 @@ fun WeeklyExpenseTrendCard(
     daily7Stats: List<DailyStat>,
     modifier: Modifier = Modifier
 ) {
-    Card(modifier = modifier.fillMaxWidth()) {
+    GlassCard(modifier = modifier.fillMaxWidth()) {
         val values = daily7Stats.map { it.expenseCents }
         val sum7 = values.sum()
         val maxVal = max(values.maxOrNull() ?: 0L, 1L)
