@@ -53,6 +53,7 @@ class BillIngestProvider : ContentProvider() {
 
         val source = extras.getString(KEY_SOURCE)?.ifBlank { "UNKNOWN" } ?: "UNKNOWN"
         val rawText = extras.getString(KEY_RAW_TEXT)?.trim().orEmpty()
+        val bypassDedup = extras.getBoolean(KEY_BYPASS_DEDUP, false)
         if (rawText.isEmpty()) {
             result.putBoolean(KEY_OK, false)
             result.putString(KEY_STATUS, "EMPTY_TEXT")
@@ -67,7 +68,7 @@ class BillIngestProvider : ContentProvider() {
         val match = engine.evaluateRawBill(source, rawText, customRules)
         val amountCents = match.amountCents
 
-        if (repo.isDuplicateRecentEventSync(source, amountCents, rawText)) {
+        if (!bypassDedup && repo.isDuplicateRecentEventSync(source, amountCents, rawText)) {
             Log.i(TAG, "event=ingest_deduped source=$source")
             result.putBoolean(KEY_OK, true)
             result.putString(KEY_STATUS, "DEDUPED")
@@ -75,14 +76,31 @@ class BillIngestProvider : ContentProvider() {
         }
 
         if (amountCents == null || amountCents <= 0L) {
-            repo.recordRawEventSync(
-                source = source,
-                rawText = rawText,
-                amountCents = null,
-                matchedCategory = match.category,
-                confidence = match.confidence,
-                status = "NO_AMOUNT"
-            )
+            if (!bypassDedup) {
+                repo.recordRawEventSync(
+                    source = source,
+                    rawText = rawText,
+                    amountCents = null,
+                    matchedCategory = match.category,
+                    confidence = match.confidence,
+                    status = "NO_AMOUNT"
+                )
+            } else if (Settings.canDrawOverlays(ctx)) {
+                // Manual replay of a raw event without parsed amount: still pop up bottom overlay so user can type amount
+                mainHandler.post {
+                    FloatingConfirmService.show(
+                        context = ctx,
+                        source = source,
+                        rawText = rawText,
+                        amountCents = 0L,
+                        type = match.recordType,
+                        suggestedCategory = match.category
+                    )
+                }
+                result.putBoolean(KEY_OK, true)
+                result.putString(KEY_STATUS, "REPLAY_OVERLAY_MANUAL_AMOUNT")
+                return result
+            }
             result.putBoolean(KEY_OK, true)
             result.putString(KEY_STATUS, "NO_AMOUNT")
             return result
@@ -206,6 +224,7 @@ class BillIngestProvider : ContentProvider() {
         const val METHOD_INGEST_BILL = "ingest_bill"
         const val KEY_SOURCE = "source"
         const val KEY_RAW_TEXT = "raw_text"
+        const val KEY_BYPASS_DEDUP = "bypass_dedup"
         const val KEY_OK = "ok"
         const val KEY_STATUS = "status"
 

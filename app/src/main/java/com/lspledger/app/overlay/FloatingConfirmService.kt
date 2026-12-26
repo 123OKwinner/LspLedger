@@ -47,11 +47,6 @@ class FloatingConfirmService : Service() {
         val type = RecordType.fromDb(intent.getStringExtra(EXTRA_TYPE) ?: RecordType.EXPENSE.dbValue)
         val suggestedCategory = intent.getStringExtra(EXTRA_CATEGORY) ?: "其他支出"
 
-        if (amountCents <= 0L) {
-            stopSelf(startId)
-            return START_NOT_STICKY
-        }
-
         removeCurrentOverlay()
         showOverlayCard(source, rawText, amountCents, type, suggestedCategory)
         return START_NOT_STICKY
@@ -106,7 +101,11 @@ class FloatingConfirmService : Service() {
         }
 
         val amountInput = EditText(this).apply {
-            setText(formatCents(amountCents))
+            if (amountCents > 0L) {
+                setText(formatCents(amountCents))
+            } else {
+                hint = "输入金额"
+            }
             inputType = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 18f)
             paint.isFakeBoldText = true
