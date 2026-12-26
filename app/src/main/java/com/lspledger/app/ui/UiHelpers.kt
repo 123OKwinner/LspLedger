@@ -128,6 +128,28 @@ fun GlassCard(
     )
 }
 
+/**
+ * Crisp 100% opaque bottom-docked sheet surface for maximum readability of forms & lists.
+ */
+@Composable
+fun OpaqueBottomSheetSurface(
+    modifier: Modifier = Modifier,
+    shape: Shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
+    content: @Composable ColumnScope.() -> Unit
+) {
+    val isDark = isSystemInDarkTheme()
+    val surfaceColor = if (isDark) Color(0xFF1C1F26) else Color(0xFFFFFFFF)
+    val borderColor = if (isDark) Color.White.copy(alpha = 0.10f) else Color.Black.copy(alpha = 0.06f)
+
+    Column(
+        modifier = modifier
+            .clip(shape)
+            .background(surfaceColor)
+            .border(width = 0.75.dp, color = borderColor, shape = shape),
+        content = content
+    )
+}
+
 @Composable
 fun GlassSheetHandle(modifier: Modifier = Modifier) {
     val isDark = isSystemInDarkTheme()

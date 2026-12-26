@@ -42,6 +42,9 @@ class AppPreferences(context: Context) {
     private val _silentAutoRecord = MutableStateFlow(prefs.getBoolean(KEY_SILENT_AUTO, true))
     val silentAutoRecord: StateFlow<Boolean> = _silentAutoRecord.asStateFlow()
 
+    private val _overlayOpaque = MutableStateFlow(prefs.getBoolean(KEY_OVERLAY_OPAQUE, true))
+    val overlayOpaque: StateFlow<Boolean> = _overlayOpaque.asStateFlow()
+
     private val _aiConfig = MutableStateFlow(loadAiConfig())
     val aiConfig: StateFlow<AiConfig> = _aiConfig.asStateFlow()
 
@@ -54,6 +57,13 @@ class AppPreferences(context: Context) {
     }
 
     fun isSilentAutoRecordEnabled(): Boolean = prefs.getBoolean(KEY_SILENT_AUTO, true)
+
+    fun setOverlayOpaque(opaque: Boolean) {
+        prefs.edit().putBoolean(KEY_OVERLAY_OPAQUE, opaque).apply()
+        _overlayOpaque.value = opaque
+    }
+
+    fun isOverlayOpaqueEnabled(): Boolean = prefs.getBoolean(KEY_OVERLAY_OPAQUE, true)
 
     fun saveAiConfig(baseUrl: String, model: String, apiKey: String) {
         val cleanedUrl = baseUrl.trim().trimEnd('/')
@@ -93,6 +103,7 @@ class AppPreferences(context: Context) {
 
     companion object {
         private const val KEY_SILENT_AUTO = "silent_auto_record"
+        private const val KEY_OVERLAY_OPAQUE = "overlay_opaque"
         private const val KEY_AI_BASE_URL = "ai_base_url"
         private const val KEY_AI_MODEL = "ai_model"
         private const val KEY_AI_API_KEY = "ai_api_key"

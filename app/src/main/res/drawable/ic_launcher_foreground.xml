@@ -1,0 +1,141 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="512"
+    android:viewportHeight="512">
+
+    <!-- Centered cleanly inside Android Adaptive Icon 66dp safe zone -->
+    <group
+        android:pivotX="256"
+        android:pivotY="256"
+        android:scaleX="0.72"
+        android:scaleY="0.72">
+
+        <!-- Back Layered Frosted Card (tilted -8 deg) -->
+        <group
+            android:pivotX="242"
+            android:pivotY="252"
+            android:rotation="-8">
+            <path
+                android:pathData="M156,122 H322 A34,34 0 0,1 356,156 V344 A34,34 0 0,1 322,378 H156 A34,34 0 0,1 122,344 V156 A34,34 0 0,1 156,122 Z"
+                android:strokeWidth="2.5"
+                android:strokeColor="#66FFFFFF">
+                <aapt:attr name="android:fillColor">
+                    <gradient
+                        android:startX="120"
+                        android:startY="110"
+                        android:endX="360"
+                        android:endY="390"
+                        android:type="linear">
+                        <item android:offset="0.0" android:color="#57CBE2FF" />
+                        <item android:offset="1.0" android:color="#247EA8DC" />
+                    </gradient>
+                </aapt:attr>
+            </path>
+        </group>
+
+        <!-- Front Pearl Frosted Glass Ledger Card -->
+        <path
+            android:pathData="M178,140 H346 A34,34 0 0,1 380,174 V360 A34,34 0 0,1 346,394 H178 A34,34 0 0,1 144,360 V174 A34,34 0 0,1 178,140 Z"
+            android:strokeWidth="2.5"
+            android:strokeColor="#CCFFFFFF">
+            <aapt:attr name="android:fillColor">
+                <gradient
+                    android:startX="138"
+                    android:startY="136"
+                    android:endX="388"
+                    android:endY="404"
+                    android:type="linear">
+                    <item android:offset="0.0" android:color="#EBFFFFFF" />
+                    <item android:offset="0.55" android:color="#C7F1F6FC" />
+                    <item android:offset="1.0" android:color="#9ED7E6F9" />
+                </gradient>
+            </aapt:attr>
+        </path>
+
+        <!-- Warm Gold / Terracotta Accent Bar -->
+        <path android:pathData="M189,196 H335 A11,11 0 0,1 346,207 A11,11 0 0,1 335,218 H189 A11,11 0 0,1 178,207 A11,11 0 0,1 189,196 Z">
+            <aapt:attr name="android:fillColor">
+                <gradient
+                    android:startX="178"
+                    android:startY="204"
+                    android:endX="346"
+                    android:endY="218"
+                    android:type="linear">
+                    <item android:offset="0.0" android:color="#FFDF7E57" />
+                    <item android:offset="0.55" android:color="#FFE9A36B" />
+                    <item android:offset="1.0" android:color="#FFF2C98A" />
+                </gradient>
+            </aapt:attr>
+        </path>
+
+        <!-- Ledger Entry Row 1 -->
+        <path
+            android:fillColor="#D13B6496"
+            android:pathData="M190,249 A9,9 0 1,0 190,267 A9,9 0 1,0 190,249 Z" />
+        <path
+            android:fillColor="#6631527D"
+            android:pathData="M220,250 H300 A8,8 0 0,1 308,258 A8,8 0 0,1 300,266 H220 A8,8 0 0,1 212,258 A8,8 0 0,1 220,250 Z" />
+        <path
+            android:fillColor="#B8DF7E57"
+            android:pathData="M328,250 H338 A8,8 0 0,1 346,258 A8,8 0 0,1 338,266 H328 A8,8 0 0,1 320,258 A8,8 0 0,1 328,250 Z" />
+
+        <!-- Ledger Entry Row 2 -->
+        <path
+            android:fillColor="#9E5A85BA"
+            android:pathData="M190,289 A9,9 0 1,0 190,307 A9,9 0 1,0 190,289 Z" />
+        <path
+            android:fillColor="#5531527D"
+            android:pathData="M220,290 H280 A8,8 0 0,1 288,298 A8,8 0 0,1 280,306 H220 A8,8 0 0,1 212,298 A8,8 0 0,1 220,290 Z" />
+        <path
+            android:fillColor="#4D31527D"
+            android:pathData="M320,290 H338 A8,8 0 0,1 346,298 A8,8 0 0,1 338,306 H320 A8,8 0 0,1 312,298 A8,8 0 0,1 320,290 Z" />
+
+        <!-- Summary Divider & Total Pill -->
+        <path
+            android:pathData="M178,330 H346"
+            android:strokeWidth="2.5"
+            android:strokeColor="#2931527D"
+            android:strokeLineCap="round" />
+        <path
+            android:fillColor="#3D31527D"
+            android:pathData="M185,346 H235 A7,7 0 0,1 242,353 A7,7 0 0,1 235,360 H185 A7,7 0 0,1 178,353 A7,7 0 0,1 185,346 Z" />
+        <path
+            android:fillColor="#D92A4D7A"
+            android:pathData="M293,344 H337 A9,9 0 0,1 346,353 A9,9 0 0,1 337,362 H293 A9,9 0 0,1 284,353 A9,9 0 0,1 293,344 Z" />
+
+        <!-- AI Four-Point Star Halo & Spark -->
+        <path android:pathData="M364,98 A46,46 0 1,0 364,190 A46,46 0 1,0 364,98 Z">
+            <aapt:attr name="android:fillColor">
+                <gradient
+                    android:centerX="364"
+                    android:centerY="144"
+                    android:gradientRadius="46"
+                    android:type="radial">
+                    <item android:offset="0.0" android:color="#B8FFE7B3" />
+                    <item android:offset="0.55" android:color="#38F2B872" />
+                    <item android:offset="1.0" android:color="#00F2B872" />
+                </gradient>
+            </aapt:attr>
+        </path>
+        <path android:pathData="M364,110 C366,130 378,142 398,144 C378,146 366,158 364,178 C362,158 350,146 330,144 C350,142 362,130 364,110 Z">
+            <aapt:attr name="android:fillColor">
+                <gradient
+                    android:startX="336"
+                    android:startY="118"
+                    android:endX="386"
+                    android:endY="168"
+                    android:type="linear">
+                    <item android:offset="0.0" android:color="#FFFFFDF7" />
+                    <item android:offset="0.55" android:color="#FFFFE0A3" />
+                    <item android:offset="1.0" android:color="#FFE58D5B" />
+                </gradient>
+            </aapt:attr>
+        </path>
+        <path
+            android:fillColor="#EBFFF7E4"
+            android:pathData="M398,106 C399,113 403,117 410,118 C403,119 399,123 398,130 C397,123 393,119 386,118 C393,117 397,113 398,106 Z" />
+    </group>
+</vector>

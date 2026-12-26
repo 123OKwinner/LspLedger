@@ -128,6 +128,7 @@ private fun LspLedgerRootScreen() {
     val customRules by repository.customRules.collectAsState()
     val correctionLogs by repository.correctionLogs.collectAsState()
     val silentAutoRecord by appPrefs.silentAutoRecord.collectAsState()
+    val overlayOpaque by appPrefs.overlayOpaque.collectAsState()
     val aiConfig by appPrefs.aiConfig.collectAsState()
     val webDavConfig by appPrefs.webDavConfig.collectAsState()
     val xposedStatus by LspLedgerApp.xposedStatus.collectAsState()
@@ -415,6 +416,12 @@ private fun LspLedgerRootScreen() {
                                         summary = "命中置信度 ≥ 85% 时静默入账，低置信度从底部弹出确认卡片",
                                         checked = silentAutoRecord,
                                         onCheckedChange = { appPrefs.setSilentAutoRecord(it) }
+                                    )
+                                    SuperSwitch(
+                                        title = "底部悬浮窗不透明模式",
+                                        summary = "开启后悬浮窗为纯色高对比度背景，关闭后恢复半透明毛玻璃",
+                                        checked = overlayOpaque,
+                                        onCheckedChange = { appPrefs.setOverlayOpaque(it) }
                                     )
                                     SuperArrow(
                                         title = "悬浮窗权限",

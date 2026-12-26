@@ -24,6 +24,7 @@ import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
+import com.lspledger.app.data.AppPreferences
 import com.lspledger.app.data.CategoryEntity
 import com.lspledger.app.data.LedgerRepository
 import com.lspledger.app.data.RecordType
@@ -81,15 +82,28 @@ class FloatingConfirmService : Service() {
 
         val isDark = (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) ==
             Configuration.UI_MODE_NIGHT_YES
+        val isOpaque = AppPreferences(this).isOverlayOpaqueEnabled()
 
-        // Translucent frosted glass palette (Morandi × HyperOS Glass)
-        val glassBgColor = if (isDark) Color.parseColor("#CC181C24") else Color.parseColor("#DCF4F5F8")
-        val glassBorderColor = if (isDark) Color.parseColor("#2EFFFFFF") else Color.parseColor("#99FFFFFF")
+        // Default: crisp 100% opaque surface for high readability; optional frosted glass if user disables opaque mode
+        val sheetBgColor = if (isOpaque) {
+            if (isDark) Color.parseColor("#FF1C1F26") else Color.parseColor("#FFFFFFFF")
+        } else {
+            if (isDark) Color.parseColor("#CC181C24") else Color.parseColor("#DCF4F5F8")
+        }
+        val glassBorderColor = if (isDark) Color.parseColor("#2AFFFFFF") else Color.parseColor("#18000000")
         val primaryTextColor = if (isDark) Color.parseColor("#F5F7FA") else Color.parseColor("#181A1F")
         val secondaryTextColor = if (isDark) Color.parseColor("#A4ACB8") else Color.parseColor("#5C626B")
-        val inputBgColor = if (isDark) Color.parseColor("#30FFFFFF") else Color.parseColor("#B3FFFFFF")
-        val chipUnselectedBg = if (isDark) Color.parseColor("#1FFFFFFF") else Color.parseColor("#88FFFFFF")
-        val handleColor = if (isDark) Color.parseColor("#44FFFFFF") else Color.parseColor("#33000000")
+        val inputBgColor = if (isOpaque) {
+            if (isDark) Color.parseColor("#FF282C36") else Color.parseColor("#FFF3F5F8")
+        } else {
+            if (isDark) Color.parseColor("#30FFFFFF") else Color.parseColor("#B3FFFFFF")
+        }
+        val chipUnselectedBg = if (isOpaque) {
+            if (isDark) Color.parseColor("#FF282C36") else Color.parseColor("#FFF0F2F6")
+        } else {
+            if (isDark) Color.parseColor("#1FFFFFFF") else Color.parseColor("#88FFFFFF")
+        }
+        val handleColor = if (isDark) Color.parseColor("#44FFFFFF") else Color.parseColor("#2A000000")
 
         // Flush bottom-docked sheet: rounded top corners only (28dp), 0dp bottom corners
         val r = dp(28).toFloat()
@@ -97,7 +111,7 @@ class FloatingConfirmService : Service() {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(20), dp(12), dp(20), dp(28))
             background = GradientDrawable().apply {
-                setColor(glassBgColor)
+                setColor(sheetBgColor)
                 cornerRadii = floatArrayOf(r, r, r, r, 0f, 0f, 0f, 0f)
                 setStroke(dp(1), glassBorderColor)
             }
@@ -351,7 +365,7 @@ class FloatingConfirmService : Service() {
 
         var windowFlags = WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
             WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+        if (!isOpaque && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             windowFlags = windowFlags or WindowManager.LayoutParams.FLAG_BLUR_BEHIND
         }
 
@@ -364,7 +378,7 @@ class FloatingConfirmService : Service() {
         ).apply {
             gravity = Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
             y = 0
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            if (!isOpaque && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
                 blurBehindRadius = 56
             }
             @Suppress("DEPRECATION")

@@ -115,7 +115,7 @@ fun AddRecordOverlay(
                 ),
             contentAlignment = Alignment.BottomCenter
         ) {
-            GlassCard(
+            OpaqueBottomSheetSurface(
                 shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
                 modifier = Modifier
                     .fillMaxWidth()
