@@ -49,12 +49,14 @@ import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -135,6 +137,8 @@ private fun LspLedgerRootScreen() {
 
     val categories by repository.categories.collectAsState()
     val transactions by repository.transactions.collectAsState()
+    val daily7Stats by repository.daily7Stats.collectAsState()
+    val daily30Stats by repository.daily30Stats.collectAsState()
     val rawEvents by repository.rawEvents.collectAsState()
     val customRules by repository.customRules.collectAsState()
     val correctionLogs by repository.correctionLogs.collectAsState()
@@ -170,9 +174,11 @@ private fun LspLedgerRootScreen() {
     var sheetSessionKey by remember { mutableIntStateOf(0) }
     var showCategoryManager by remember { mutableStateOf(false) }
 
-    LaunchedEffect(pagerState.currentPage) {
-        if (pagerState.currentPage == 3) {
-            canOverlay = Settings.canDrawOverlays(context)
+    LaunchedEffect(pagerState) {
+        snapshotFlow { pagerState.currentPage }.collect { page ->
+            if (page == 3) {
+                canOverlay = Settings.canDrawOverlays(context)
+            }
         }
     }
 
@@ -195,12 +201,6 @@ private fun LspLedgerRootScreen() {
     val monthIncomeCents = remember(monthTransactions) {
         monthTransactions.filter { it.type == RecordType.INCOME }.sumOf { it.amountCents }
     }
-    val daily7Stats = remember(transactions) {
-        repository.computeLast7DaysStats(transactions)
-    }
-    val daily30Stats = remember(transactions) {
-        repository.computeLast30DaysStats(transactions)
-    }
 
     Box(
         modifier = Modifier
@@ -209,9 +209,10 @@ private fun LspLedgerRootScreen() {
     ) {
         Scaffold(
             bottomBar = {
+                val currentPage by remember { derivedStateOf { pagerState.currentPage } }
                 AsteriskFloatingPillNavBar(
                     items = navItems,
-                    selectedIndex = pagerState.currentPage,
+                    selectedIndex = currentPage,
                     onSelect = { index ->
                         if (index != pagerState.currentPage) {
                             scope.launch {
@@ -228,8 +229,9 @@ private fun LspLedgerRootScreen() {
                 )
             },
             floatingActionButton = {
+                val showFab by remember { derivedStateOf { pagerState.currentPage == 0 } }
                 AnimatedVisibility(
-                    visible = pagerState.currentPage == 0,
+                    visible = showFab,
                     enter = fadeIn(tween(180)) + scaleIn(
                         initialScale = 0.85f,
                         animationSpec = spring(
@@ -258,7 +260,7 @@ private fun LspLedgerRootScreen() {
         ) { outerPadding ->
             HorizontalPager(
                 state = pagerState,
-                beyondViewportPageCount = 1,
+                beyondViewportPageCount = 3,
                 modifier = Modifier.fillMaxSize()
             ) { page ->
                 when (page) {

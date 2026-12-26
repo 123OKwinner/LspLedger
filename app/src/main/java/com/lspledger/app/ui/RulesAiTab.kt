@@ -96,6 +96,7 @@ fun RulesAiSection(
     var aiStatusMsg by remember { mutableStateOf<String?>(null) }
     var draftRules by remember { mutableStateOf<List<CustomRuleEntity>>(emptyList()) }
     var expandedEventId by remember { mutableStateOf<Long?>(null) }
+    var showAllEvents by remember { mutableStateOf(false) }
 
     fun triggerAiForSample(sample: String) {
         scope.launch {
@@ -552,20 +553,22 @@ fun RulesAiSection(
                 )
             }
         } else {
-            rawEvents.take(20).forEach { ev ->
+            val visibleEvents = remember(rawEvents, showAllEvents) {
+                if (showAllEvents) rawEvents.take(20) else rawEvents.take(6)
+            }
+            visibleEvents.forEach { ev ->
                 val isExpanded = expandedEventId == ev.id
-                val liveEval = remember(ev.rawText, customRules) {
-                    ruleEngine.evaluateRawBill(ev.source, ev.rawText, customRules)
+                // Avoid eager regex evaluation on all raw events during initial page composition;
+                // only run live re-evaluation when the user expands a specific event.
+                val liveEval = if (isExpanded) {
+                    remember(ev.id, ev.rawText, customRules) {
+                        ruleEngine.evaluateRawBill(ev.source, ev.rawText, customRules)
+                    }
+                } else {
+                    null
                 }
                 Card(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .animateContentSize(
-                            animationSpec = spring(
-                                dampingRatio = Spring.DampingRatioNoBouncy,
-                                stiffness = Spring.StiffnessMediumLow
-                            )
-                        )
+                    modifier = Modifier.fillMaxWidth()
                 ) {
                     Column(
                         modifier = Modifier
@@ -596,7 +599,7 @@ fun RulesAiSection(
 
                         if (!isExpanded) {
                             Text(
-                                text = ev.rawText.replace("\n", " "),
+                                text = ev.rawText.take(120).replace("\n", " "),
                                 fontSize = 13.sp,
                                 maxLines = 2,
                                 overflow = TextOverflow.Ellipsis
@@ -640,15 +643,22 @@ fun RulesAiSection(
                         }
 
                         Text(
-                            text = buildString {
-                                append("最新规则试算：")
-                                if (liveEval.matched) {
-                                    append("命中 ${liveEval.ruleName} → ${liveEval.recordType.label}「${liveEval.category}」")
-                                } else {
-                                    append("未命中规则 → ${liveEval.recordType.label}「${liveEval.category}」")
+                            text = if (liveEval != null) {
+                                buildString {
+                                    append("最新规则试算：")
+                                    if (liveEval.matched) {
+                                        append("命中 ${liveEval.ruleName} → ${liveEval.recordType.label}「${liveEval.category}」")
+                                    } else {
+                                        append("未命中规则 → ${liveEval.recordType.label}「${liveEval.category}」")
+                                    }
+                                    liveEval.amountCents?.let { append(" · ¥${formatCents(it)}") }
+                                        ?: append(" · 未提取到金额")
                                 }
-                                liveEval.amountCents?.let { append(" · ¥${formatCents(it)}") }
-                                    ?: append(" · 未提取到金额")
+                            } else {
+                                buildString {
+                                    append("识别分类：「${ev.matchedCategory.ifEmpty { "未分类" }}」")
+                                    ev.amountCents?.let { append(" · ¥${formatCents(it)}") }
+                                }
                             },
                             fontSize = 12.sp,
                             color = MiuixTheme.colorScheme.onSurfaceVariantSummary
@@ -703,6 +713,17 @@ fun RulesAiSection(
                             }
                         }
                     }
+                }
+            }
+            if (rawEvents.size > 6) {
+                Button(
+                    onClick = { showAllEvents = !showAllEvents },
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(
+                        text = if (showAllEvents) "收起部分历史事件" else "查看更多历史事件 (共 ${rawEvents.size} 条)",
+                        fontSize = 13.sp
+                    )
                 }
             }
         }

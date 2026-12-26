@@ -31,9 +31,19 @@ class LedgerRepository(context: Context) {
     private val _correctionLogs = MutableStateFlow<List<CorrectionLogItem>>(emptyList())
     val correctionLogs: StateFlow<List<CorrectionLogItem>> = _correctionLogs.asStateFlow()
 
+    private val _daily7Stats = MutableStateFlow<List<DailyStat>>(emptyList())
+    val daily7Stats: StateFlow<List<DailyStat>> = _daily7Stats.asStateFlow()
+
+    private val _daily30Stats = MutableStateFlow<List<DailyStat>>(emptyList())
+    val daily30Stats: StateFlow<List<DailyStat>> = _daily30Stats.asStateFlow()
+
     suspend fun refreshAll() = withContext(Dispatchers.IO) {
-        _categories.value = queryCategories()
-        _transactions.value = queryTransactions()
+        val cats = queryCategories()
+        val txs = queryTransactions()
+        _categories.value = cats
+        _transactions.value = txs
+        _daily7Stats.value = computeLastNDaysStats(txs, 7)
+        _daily30Stats.value = computeLastNDaysStats(txs, 30)
         _rawEvents.value = queryRawEvents()
         _customRules.value = queryCustomRules()
         _correctionLogs.value = queryCorrectionLogs()
@@ -196,13 +206,19 @@ class LedgerRepository(context: Context) {
             put("created_at", System.currentTimeMillis())
         }
         db.insert("transactions", null, values)
-        _transactions.value = queryTransactions()
+        val txList = queryTransactions()
+        _transactions.value = txList
+        _daily7Stats.value = computeLastNDaysStats(txList, 7)
+        _daily30Stats.value = computeLastNDaysStats(txList, 30)
     }
 
     suspend fun deleteTransaction(id: Long) = withContext(Dispatchers.IO) {
         val db = dbHelper.writableDatabase
         db.delete("transactions", "id = ?", arrayOf(id.toString()))
-        _transactions.value = queryTransactions()
+        val txList = queryTransactions()
+        _transactions.value = txList
+        _daily7Stats.value = computeLastNDaysStats(txList, 7)
+        _daily30Stats.value = computeLastNDaysStats(txList, 30)
     }
 
     suspend fun updateTransaction(
@@ -232,7 +248,10 @@ class LedgerRepository(context: Context) {
                 newCategory = newCategoryName
             )
         }
-        _transactions.value = queryTransactions()
+        val txList = queryTransactions()
+        _transactions.value = txList
+        _daily7Stats.value = computeLastNDaysStats(txList, 7)
+        _daily30Stats.value = computeLastNDaysStats(txList, 30)
         _correctionLogs.value = queryCorrectionLogs()
     }
 

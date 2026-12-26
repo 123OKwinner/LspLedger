@@ -28,6 +28,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
@@ -321,52 +322,52 @@ fun StatsSection(
                     )
                 }
                 Spacer(modifier = Modifier.height(14.dp))
-                Canvas(
+                Box(
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(104.dp)
-                ) {
-                    if (values30.size < 2) return@Canvas
-                    val stepX = size.width / (values30.size - 1).toFloat()
-                    val usableHeight = size.height - 12.dp.toPx()
-                    val linePath = Path()
-                    val fillPath = Path()
-
-                    values30.forEachIndexed { idx, v ->
-                        val x = idx * stepX
-                        val y = size.height - 6.dp.toPx() - (v.toFloat() / max30.toFloat()) * usableHeight
-                        if (idx == 0) {
-                            linePath.moveTo(x, y)
-                            fillPath.moveTo(x, size.height)
-                            fillPath.lineTo(x, y)
-                        } else {
-                            linePath.lineTo(x, y)
-                            fillPath.lineTo(x, y)
-                        }
-                    }
-                    fillPath.lineTo(size.width, size.height)
-                    fillPath.close()
-
-                    drawPath(
-                        path = fillPath,
-                        brush = Brush.verticalGradient(
-                            colors = listOf(
-                                lineColor.copy(alpha = 0.22f),
-                                lineColor.copy(alpha = 0.04f),
-                                Color.Transparent
+                        .drawWithCache {
+                            val linePath = Path()
+                            val fillPath = Path()
+                            val gradient = Brush.verticalGradient(
+                                colors = listOf(
+                                    lineColor.copy(alpha = 0.22f),
+                                    lineColor.copy(alpha = 0.04f),
+                                    Color.Transparent
+                                )
                             )
-                        )
-                    )
-                    drawPath(
-                        path = linePath,
-                        color = lineColor,
-                        style = Stroke(
-                            width = 2.5.dp.toPx(),
-                            cap = StrokeCap.Round,
-                            join = StrokeJoin.Round
-                        )
-                    )
-                }
+                            val strokeStyle = Stroke(
+                                width = 2.5.dp.toPx(),
+                                cap = StrokeCap.Round,
+                                join = StrokeJoin.Round
+                            )
+                            if (values30.size >= 2) {
+                                val stepX = size.width / (values30.size - 1).toFloat()
+                                val usableHeight = size.height - 12.dp.toPx()
+                                val bottomInset = 6.dp.toPx()
+                                values30.forEachIndexed { idx, v ->
+                                    val x = idx * stepX
+                                    val y = size.height - bottomInset - (v.toFloat() / max30.toFloat()) * usableHeight
+                                    if (idx == 0) {
+                                        linePath.moveTo(x, y)
+                                        fillPath.moveTo(x, size.height)
+                                        fillPath.lineTo(x, y)
+                                    } else {
+                                        linePath.lineTo(x, y)
+                                        fillPath.lineTo(x, y)
+                                    }
+                                }
+                                fillPath.lineTo(size.width, size.height)
+                                fillPath.close()
+                            }
+                            onDrawBehind {
+                                if (values30.size >= 2) {
+                                    drawPath(path = fillPath, brush = gradient)
+                                    drawPath(path = linePath, color = lineColor, style = strokeStyle)
+                                }
+                            }
+                        }
+                )
                 Spacer(modifier = Modifier.height(6.dp))
                 Row(
                     modifier = Modifier.fillMaxWidth(),
