@@ -202,19 +202,19 @@ fun SettingsPage(
                 )
             }
 
-            item(key = "diag_log_title") { SmallTitle(text = "五 · 诊断日志") }
+            item(key = "diag_log_title") { SmallTitle(text = "五 · 诊断日志与反馈") }
             item(key = "diag_log_card") {
                 val logCtx = LocalContext.current
                 var showLogs by remember { mutableStateOf(false) }
                 var logText by remember { mutableStateOf("") }
                 Card(modifier = Modifier.fillMaxWidth()) {
                     BasicComponent(
-                        title = "查看运行日志",
-                        summary = "记录 Hook 投递、本地 AI 识别耗时与 WebDAV 同步状态（不含任何密码）",
+                        title = "查看与导出脱敏诊断日志",
+                        summary = "已自动脱敏微信号、昵称、手机号、金额、交易单号与密码，可安全发给开发者排查问题",
                         onClick = {
                             showLogs = !showLogs
                             if (showLogs) {
-                                logText = AppLogStore.readRecentLines(logCtx)
+                                logText = AppLogStore.exportSanitizedFeedbackReport(logCtx)
                             }
                         }
                     )
@@ -245,14 +245,14 @@ fun SettingsPage(
                             ) {
                                 Button(
                                     onClick = {
-                                        logText = AppLogStore.readRecentLines(logCtx)
+                                        logText = AppLogStore.exportSanitizedFeedbackReport(logCtx)
                                         val cm = logCtx.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                                        cm.setPrimaryClip(ClipData.newPlainText("LspLedgerLog", logText))
-                                        Toast.makeText(logCtx, "日志已复制到剪贴板", Toast.LENGTH_SHORT).show()
+                                        cm.setPrimaryClip(ClipData.newPlainText("LspLedgerSanitizedLog", logText))
+                                        Toast.makeText(logCtx, "已复制脱敏诊断报告（已隐藏敏感隐私信息）", Toast.LENGTH_SHORT).show()
                                     },
                                     modifier = Modifier.weight(1f)
                                 ) {
-                                    Text(text = "复制日志", fontSize = 13.sp)
+                                    Text(text = "复制脱敏报告", fontSize = 13.sp)
                                 }
                                 Button(
                                     onClick = {
