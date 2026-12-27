@@ -22,8 +22,8 @@ set(GGML_CPU_ALL_VARIANTS OFF CACHE BOOL "" FORCE)
 
 if(ANDROID_ABI STREQUAL "arm64-v8a")
     set(GGML_SYSTEM_ARCH "ARM" CACHE STRING "" FORCE)
-    set(GGML_CPU_KLEIDIAI OFF CACHE BOOL "" FORCE)
-    add_compile_options(-O3 -march=armv8.2-a+dotprod+fp16)
+    set(GGML_CPU_KLEIDIAI ON CACHE BOOL "" FORCE)
+    add_compile_options(-O3 -march=armv8.2-a+dotprod+fp16+i8mm)
 endif()
 
 set(LLAMA_SRC "${CMAKE_CURRENT_LIST_DIR}/../../../../third_party/llama.cpp")

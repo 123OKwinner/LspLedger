@@ -37,9 +37,15 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlin.math.cos
+import kotlin.math.max
+import kotlin.math.roundToInt
+import kotlin.math.sin
 import com.lspledger.app.data.CategoryStat
 import com.lspledger.app.data.DailyStat
 import com.lspledger.app.data.LedgerRepository
@@ -53,7 +59,6 @@ import top.yukonga.miuix.kmp.basic.SmallTitle
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import java.util.Calendar
-import kotlin.math.max
 
 @Composable
 fun StatsSection(
@@ -189,16 +194,44 @@ fun StatsSection(
                         .padding(16.dp),
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
-                    Box(contentAlignment = Alignment.Center, modifier = Modifier.size(164.dp)) {
-                        Canvas(modifier = Modifier.size(164.dp)) {
-                            val strokeWidth = 24.dp.toPx()
-                            val diameter = size.minDimension - strokeWidth
-                            val topLeft = Offset(strokeWidth / 2f, strokeWidth / 2f)
+                    val labelTextColor = MiuixTheme.colorScheme.onSurface.toArgb()
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(228.dp)
+                    ) {
+                        Canvas(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(228.dp)
+                        ) {
+                            val strokeWidth = 20.dp.toPx()
+                            val outerRadius = 64.dp.toPx()
+                            val arcRadius = outerRadius - strokeWidth / 2f
+                            val diameter = arcRadius * 2f
+                            val cx = size.width / 2f
+                            val cy = size.height / 2f
+                            val topLeft = Offset(cx - arcRadius, cy - arcRadius)
+
+                            data class SliceLabel(
+                                val name: String,
+                                val pct: Int,
+                                val color: Color,
+                                val cosA: Float,
+                                val sinA: Float,
+                                var y: Float
+                            )
+
+                            val rightLabels = mutableListOf<SliceLabel>()
+                            val leftLabels = mutableListOf<SliceLabel>()
+
                             var startAngle = -90f
                             activeStats.forEach { stat ->
+                                val sliceColor = parseHexColor(stat.colorHex)
                                 val sweep = max(stat.ratio * 360f, 2f)
                                 drawArc(
-                                    color = parseHexColor(stat.colorHex),
+                                    color = sliceColor,
                                     startAngle = startAngle,
                                     sweepAngle = sweep,
                                     useCenter = false,
@@ -206,18 +239,117 @@ fun StatsSection(
                                     size = Size(diameter, diameter),
                                     style = Stroke(width = strokeWidth, cap = StrokeCap.Butt)
                                 )
+                                val midRad = Math.toRadians((startAngle + sweep / 2f).toDouble())
+                                val cosA = cos(midRad).toFloat()
+                                val sinA = sin(midRad).toFloat()
+                                val pct = (stat.ratio * 100f).roundToInt().coerceAtLeast(1)
+                                val entry = SliceLabel(
+                                    name = stat.categoryName,
+                                    pct = pct,
+                                    color = sliceColor,
+                                    cosA = cosA,
+                                    sinA = sinA,
+                                    y = cy + sinA * (outerRadius + 14.dp.toPx())
+                                )
+                                if (cosA >= 0f) rightLabels += entry else leftLabels += entry
                                 startAngle += sweep
                             }
+
+                            val minGap = 18.dp.toPx()
+                            val topBound = 14.dp.toPx()
+                            val bottomBound = size.height - 14.dp.toPx()
+
+                            fun relaxLabels(list: MutableList<SliceLabel>) {
+                                list.sortBy { it.y }
+                                for (i in 1 until list.size) {
+                                    if (list[i].y - list[i - 1].y < minGap) {
+                                        list[i].y = list[i - 1].y + minGap
+                                    }
+                                }
+                                if (list.isNotEmpty() && list.last().y > bottomBound) {
+                                    val shift = list.last().y - bottomBound
+                                    list.forEach { it.y -= shift }
+                                }
+                                for (i in list.size - 2 downTo 0) {
+                                    if (list[i + 1].y - list[i].y < minGap) {
+                                        list[i].y = list[i + 1].y - minGap
+                                    }
+                                }
+                                list.forEach { it.y = it.y.coerceIn(topBound, bottomBound) }
+                            }
+
+                            relaxLabels(rightLabels)
+                            relaxLabels(leftLabels)
+
+                            val textPaint = android.graphics.Paint().apply {
+                                isAntiAlias = true
+                                color = labelTextColor
+                                textSize = 11.5.sp.toPx()
+                                isFakeBoldText = true
+                            }
+                            val textOffsetY = (textPaint.descent() + textPaint.ascent()) / 2f
+                            val lineStroke = 1.2.dp.toPx()
+                            val dotRadius = 2.4.dp.toPx()
+                            val elbowR = outerRadius + 11.dp.toPx()
+                            val tickLen = 10.dp.toPx()
+
+                            fun drawSide(list: List<SliceLabel>, isRight: Boolean) {
+                                textPaint.textAlign = if (isRight) {
+                                    android.graphics.Paint.Align.LEFT
+                                } else {
+                                    android.graphics.Paint.Align.RIGHT
+                                }
+                                list.forEach { item ->
+                                    val p0 = Offset(
+                                        cx + item.cosA * (outerRadius + 3.dp.toPx()),
+                                        cy + item.sinA * (outerRadius + 3.dp.toPx())
+                                    )
+                                    val elbowX = if (isRight) {
+                                        max(cx + item.cosA * elbowR, cx + outerRadius + 8.dp.toPx())
+                                    } else {
+                                        minOf(cx + item.cosA * elbowR, cx - outerRadius - 8.dp.toPx())
+                                    }
+                                    val p1 = Offset(elbowX, item.y)
+                                    val endX = if (isRight) elbowX + tickLen else elbowX - tickLen
+                                    val p2 = Offset(endX, item.y)
+
+                                    drawCircle(color = item.color, radius = dotRadius, center = p0)
+                                    drawLine(
+                                        color = item.color.copy(alpha = 0.78f),
+                                        start = p0,
+                                        end = p1,
+                                        strokeWidth = lineStroke
+                                    )
+                                    drawLine(
+                                        color = item.color.copy(alpha = 0.78f),
+                                        start = p1,
+                                        end = p2,
+                                        strokeWidth = lineStroke
+                                    )
+
+                                    val textX = if (isRight) endX + 4.dp.toPx() else endX - 4.dp.toPx()
+                                    val shortName = if (item.name.length > 4) item.name.take(4) else item.name
+                                    drawContext.canvas.nativeCanvas.drawText(
+                                        "$shortName ${item.pct}%",
+                                        textX,
+                                        item.y - textOffsetY,
+                                        textPaint
+                                    )
+                                }
+                            }
+
+                            drawSide(rightLabels, isRight = true)
+                            drawSide(leftLabels, isRight = false)
                         }
                         Column(horizontalAlignment = Alignment.CenterHorizontally) {
                             Text(
                                 text = "$periodLabel${currentType.label}",
-                                fontSize = 11.sp,
+                                fontSize = 10.sp,
                                 color = MiuixTheme.colorScheme.onSurfaceVariantSummary
                             )
                             Text(
                                 text = "¥${formatCents(totalCents)}",
-                                fontSize = 18.sp,
+                                fontSize = 15.sp,
                                 fontWeight = FontWeight.Bold
                             )
                         }
@@ -231,7 +363,6 @@ fun StatsSection(
                     ) {
                         activeStats.forEach { stat ->
                             val color = parseHexColor(stat.colorHex)
-                            val pct = (stat.ratio * 100f).toInt()
                             val barFill by animateFloatAsState(
                                 targetValue = stat.ratio.coerceIn(0.03f, 1f),
                                 animationSpec = tween(320, easing = FastOutSlowInEasing),
@@ -260,7 +391,7 @@ fun StatsSection(
                                             fontWeight = FontWeight.Medium
                                         )
                                         Text(
-                                            text = "¥${formatCents(stat.totalCents)} · $pct%",
+                                            text = "¥${formatCents(stat.totalCents)}",
                                             fontSize = 13.sp,
                                             color = MiuixTheme.colorScheme.onSurfaceVariantSummary
                                         )
