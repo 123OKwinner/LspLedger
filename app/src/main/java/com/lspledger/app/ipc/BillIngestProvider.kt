@@ -79,11 +79,12 @@ class BillIngestProvider : ContentProvider() {
         }
 
         // Priority pipeline:
-        // - Default (Custom Rule First): User/AI Custom Rules -> Local SLM -> Built-in Regex fallback
-        // - Optional (Local AI First):   Local SLM -> Custom/Built-in Regex fallback
+        // - If Local AI is enabled and model is ready:
+        //   * In "Local AI First" mode: always hand over completely to Local AI (amount + type + category + note)
+        //   * In "Custom Rule First" mode: if custom rule missed OR regex failed to extract amount, hand over completely to Local AI
         val shouldUseLocalSlm = prefs.isLocalSlmEnabled() &&
             LocalSlmEngine.isModelAvailable(ctx) &&
-            (prefs.isSlmPriorityFirst() || !match.isCustomRule)
+            (prefs.isSlmPriorityFirst() || !match.isCustomRule || amountCents == null || amountCents <= 0L)
 
         if (shouldUseLocalSlm) {
             val categories = repo.queryCategoriesSync()
@@ -101,8 +102,9 @@ class BillIngestProvider : ContentProvider() {
                     "event=slm_infer ok=${slm.ok} isBill=${slm.isBill} type=${slm.recordType} amt=${slm.amountCents} cat=${slm.category} ms=${slm.latencyMs}"
                 )
 
-                // Amount: prefer deterministic structured/regex extraction (100% exact); only use SLM amount if regex missed it
-                val finalAmount = amountCents?.takeIf { it > 0L } ?: slm.amountCents?.takeIf { it > 0L }
+                // When handed over to Local AI, trust Local AI's full result (amount + type + category + note),
+                // falling back to regex amount only if Local AI couldn't extract a positive amount.
+                val finalAmount = slm.amountCents?.takeIf { it > 0L } ?: amountCents?.takeIf { it > 0L }
                 val finalType = if (slm.ok) slm.recordType else match.recordType
                 val finalCategory = if (slm.ok) slm.category else match.category
                 val displayText = if (slm.ok && slm.note.isNotBlank()) {

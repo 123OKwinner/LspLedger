@@ -12,6 +12,9 @@ import java.io.File
 import java.io.FileOutputStream
 import java.net.HttpURLConnection
 import java.net.URL
+import java.util.concurrent.Executors
+import java.util.concurrent.ScheduledFuture
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.math.roundToLong
 
@@ -43,7 +46,25 @@ object LocalSlmEngine {
         "https://hf-mirror.com/Qwen/Qwen2.5-0.5B-Instruct-GGUF/resolve/main/qwen2.5-0.5b-instruct-q4_k_m.gguf"
 
     private const val MIN_VALID_MODEL_BYTES = 50L * 1024L * 1024L // 50 MB sanity check
+    private const val IDLE_UNLOAD_SECONDS = 120L // Auto-free RAM after 2 minutes of inactivity
     private val cancelDownloadFlag = AtomicBoolean(false)
+    private val idleScheduler = Executors.newSingleThreadScheduledExecutor()
+    @Volatile
+    private var idleUnloadFuture: ScheduledFuture<*>? = null
+
+    private fun resetIdleUnloadTimer() {
+        idleUnloadFuture?.cancel(false)
+        idleUnloadFuture = idleScheduler.schedule(
+            {
+                if (isModelLoadedInMemory()) {
+                    Log.i(TAG, "Auto-unloading local SLM after ${IDLE_UNLOAD_SECONDS}s idle to save RAM")
+                    unloadModel()
+                }
+            },
+            IDLE_UNLOAD_SECONDS,
+            TimeUnit.SECONDS
+        )
+    }
 
     fun getModelsDir(context: Context): File {
         val dir = context.applicationContext.getExternalFilesDir("models")
@@ -290,6 +311,7 @@ object LocalSlmEngine {
         }
 
         val rawGen = LocalSlmNative.nativeInfer(prompt, 80)
+        resetIdleUnloadTimer()
         val latencyMs = System.currentTimeMillis() - startMs
         val fullJsonText = "{" + rawGen.trim()
 

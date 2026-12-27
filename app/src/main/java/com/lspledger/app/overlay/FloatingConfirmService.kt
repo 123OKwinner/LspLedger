@@ -10,7 +10,9 @@ import android.graphics.Color
 import android.graphics.PixelFormat
 import android.graphics.drawable.GradientDrawable
 import android.os.Build
+import android.os.Handler
 import android.os.IBinder
+import android.os.Looper
 import android.provider.Settings
 import android.text.InputType
 import android.util.TypedValue
@@ -30,6 +32,8 @@ import com.lspledger.app.data.CategoryEntity
 import com.lspledger.app.data.LedgerRepository
 import com.lspledger.app.data.RecordType
 import com.lspledger.app.data.formatCents
+import com.lspledger.app.engine.LocalSlmEngine
+import java.util.concurrent.Executors
 import kotlin.math.roundToLong
 
 /**
@@ -42,6 +46,8 @@ class FloatingConfirmService : Service() {
     private var windowManager: WindowManager? = null
     private var overlayView: View? = null
     private var isDismissing = false
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private val slmExecutor = Executors.newSingleThreadExecutor()
 
     private val hyperOsEaseOut = PathInterpolator(0.2f, 0.9f, 0.2f, 1.0f)
     private val hyperOsEaseIn = PathInterpolator(0.4f, 0.0f, 0.8f, 0.6f)
@@ -171,7 +177,29 @@ class FloatingConfirmService : Service() {
             setPadding(dp(14), dp(7), dp(14), dp(7))
         }
 
+        val hasLocalSlm = LocalSlmEngine.isModelAvailable(this)
+        var isAiRunning = false
+        val localAiBtn = TextView(this).apply {
+            text = "AI 识别"
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+            paint.isFakeBoldText = true
+            setTextColor(Color.parseColor("#3D7EFF"))
+            setPadding(dp(12), dp(7), dp(12), dp(7))
+            background = GradientDrawable().apply {
+                setColor(Color.parseColor("#1F3D7EFF"))
+                cornerRadius = dp(12).toFloat()
+            }
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply {
+                rightMargin = dp(8)
+            }
+            visibility = if (hasLocalSlm) View.VISIBLE else View.GONE
+        }
+
         topBar.addView(titleView)
+        topBar.addView(localAiBtn)
         topBar.addView(typeToggleBtn)
         sheet.addView(topBar)
 
@@ -337,6 +365,55 @@ class FloatingConfirmService : Service() {
         typeToggleBtn.setOnClickListener {
             currentType = if (currentType == RecordType.EXPENSE) RecordType.INCOME else RecordType.EXPENSE
             rebuildChipsAndTypeUi()
+        }
+        localAiBtn.setOnClickListener {
+            if (isAiRunning || isDismissing) return@setOnClickListener
+            isAiRunning = true
+            localAiBtn.text = "识别中..."
+            localAiBtn.alpha = 0.65f
+            val habitPrompt = AppPreferences(this).aiConfig.value.customHabitPrompt
+            slmExecutor.execute {
+                val slm = LocalSlmEngine.parseBillSync(
+                    context = this@FloatingConfirmService,
+                    source = source,
+                    rawText = rawText,
+                    categories = allCategories,
+                    customHabitPrompt = habitPrompt
+                )
+                mainHandler.post {
+                    isAiRunning = false
+                    localAiBtn.text = "AI 识别"
+                    localAiBtn.alpha = 1f
+                    if (isDismissing || overlayView == null) return@post
+                    if (slm.ok) {
+                        currentType = slm.recordType
+                        val matchedCat = allCategories.firstOrNull {
+                            it.type == currentType && it.name == slm.category
+                        }
+                        if (matchedCat != null) {
+                            selectedCategory = matchedCat
+                        }
+                        if (slm.amountCents != null && slm.amountCents > 0L) {
+                            amountInput.setText(formatCents(slm.amountCents))
+                        }
+                        if (slm.note.isNotBlank()) {
+                            summaryView.text = "${slm.note} · [本地AI ${slm.latencyMs}ms]"
+                        }
+                        rebuildChipsAndTypeUi()
+                        Toast.makeText(
+                            this@FloatingConfirmService,
+                            "本地 AI 已识别 (${slm.latencyMs}ms)：${slm.recordType.label}「${slm.category}」",
+                            Toast.LENGTH_SHORT
+                        ).show()
+                    } else {
+                        Toast.makeText(
+                            this@FloatingConfirmService,
+                            "本地 AI 识别失败：${slm.error}",
+                            Toast.LENGTH_SHORT
+                        ).show()
+                    }
+                }
+            }
         }
         rebuildChipsAndTypeUi()
 
