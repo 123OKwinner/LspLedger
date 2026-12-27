@@ -315,7 +315,7 @@ fun DataSyncSection(
                         onChangeSyncInterval(chosen)
                         statusMsg = when (chosen) {
                             WebDavSyncInterval.MANUAL -> "已切换为仅手动同步"
-                            WebDavSyncInterval.ON_CHANGE -> "已开启：每次记账后后台静默同步（5 秒防抖，不卡顿）"
+                            WebDavSyncInterval.ON_CHANGE -> "已开启：每次记账后自动同步"
                             WebDavSyncInterval.DAILY -> "已开启：每 24 小时自动后台同步一次"
                             WebDavSyncInterval.WEEKLY -> "已开启：每 7 天自动后台同步一次"
                         }

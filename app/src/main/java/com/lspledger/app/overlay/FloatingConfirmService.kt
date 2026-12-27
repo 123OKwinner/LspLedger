@@ -473,18 +473,14 @@ class FloatingConfirmService : Service() {
                 }
                 if (slm.note.isNotBlank()) {
                     aiExtractedNote = slm.note
-                    summaryView.text = "${slm.note} · [AI ${slm.latencyMs}ms]"
+                    summaryView.text = slm.note
                 }
-                localAiBtn.text = if (isAuto) {
-                    "AI ✓ %.1fs".format(slm.latencyMs / 1000.0)
-                } else {
-                    "AI 识别"
-                }
+                localAiBtn.text = if (isAuto) "AI 已识别" else "AI 识别"
                 rebuildChipsAndTypeUi()
                 if (!isAuto) {
                     Toast.makeText(
                         this@FloatingConfirmService,
-                        "本地 AI 已识别 (${slm.latencyMs}ms)：${slm.recordType.label}「${slm.category}」",
+                        "已识别：${slm.recordType.label}「${slm.category}」",
                         Toast.LENGTH_SHORT
                     ).show()
                 }

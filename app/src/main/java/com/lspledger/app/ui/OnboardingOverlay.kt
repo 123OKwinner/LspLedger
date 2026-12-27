@@ -188,7 +188,7 @@ fun OnboardingOverlay(
                             icon = Icons.Rounded.Security,
                             stepLabel = "第 2 步 / 共 4 步",
                             title = "授予弹窗与防杀权限",
-                            subtitle = "确保在微信/支付宝付完款后，底部记账弹窗能够 1.2 秒优雅滑出，不被系统拦截。"
+                            subtitle = "确保在微信/支付宝支付后，记账弹窗能够正常弹出，不被系统拦截。"
                         )
                         Card(modifier = Modifier.fillMaxWidth()) {
                             Column(
@@ -269,18 +269,18 @@ fun OnboardingOverlay(
                         val plans = listOf(
                             Triple(
                                 LocalAiBackend.PLAN_A_BGE,
-                                "方案 A · BGE 极速语义 (~98MB)",
-                                if (bgeReady) "已就绪 ✓ · 0.16 秒极速冷启动，支持自学习" else "0.16 秒极速冷启动 · 体积最小 · 越用越准"
+                                "方案 A · 轻量语义 (~98MB)",
+                                if (bgeReady) "已就绪 ✓ · 响应快，体积小，支持按历史账单学习" else "体积小，响应快，支持按历史账单持续学习"
                             ),
                             Triple(
                                 LocalAiBackend.PLAN_B_QWEN_1_5B,
                                 "方案 B · Qwen2.5-1.5B（推荐 · ~935MB）",
-                                if (q15Ready) "已就绪 ✓ · 1.59 秒冷启动，精准分类 + 商户备注" else "速度与泛化最均衡 · 陌生商户也能精准归类 + 提取备注"
+                                if (q15Ready) "已就绪 ✓ · 速度与准确度均衡，自动提取商户备注" else "速度与准确度均衡，可自动识别分类与商户备注"
                             ),
                             Triple(
                                 LocalAiBackend.PLAN_C_QWEN_3B,
-                                "方案 C · Qwen2.5-3B 满血版 (~1.85GB)",
-                                if (q3Ready) "已就绪 ✓ · 3.26 秒冷启动，准度天花板" else "最高理解准度 · 适合大存储手机追求极致准确"
+                                "方案 C · Qwen2.5-3B（高精度 · ~1.85GB）",
+                                if (q3Ready) "已就绪 ✓ · 识别准确度最高" else "识别准确度最高，适合存储空间充裕的设备"
                             )
                         )
 
@@ -414,9 +414,9 @@ fun OnboardingOverlay(
                                 )
                                 Text(
                                     text = if (autoRecordToastOnly) {
-                                        "• 付款/收款后本地 AI 直接在后台完成分类并自动入账\n• 仅弹出清爽 Toast 提示「支出/收入 · 分类 · ¥金额」，全程零打扰"
+                                        "• 付款/收款后由本地 AI 自动分类并直接入账\n• 仅通过简短提示显示「支出/收入 · 分类 · ¥金额」"
                                     } else {
-                                        "• 付款/收款完成 1.2 秒后，底部记账窗会优雅滑出\n• 金额、收支、分类与商户备注由本地 AI 自动填好，点一下确认即入账"
+                                        "• 付款/收款完成后弹出底部记账窗口\n• 自动填入金额、收支、分类与商户备注，确认后入账"
                                     },
                                     fontSize = 13.sp,
                                     lineHeight = 21.sp,

@@ -39,7 +39,7 @@ enum class SlmVariant(
 ) {
     QWEN_1_5B(
         filename = "qwen2.5-1.5b-instruct-q4_0.gguf",
-        displayName = "Qwen2.5-1.5B-Instruct (Q4_0 均衡版)",
+        displayName = "Qwen2.5-1.5B-Instruct",
         approxSizeLabel = "~935MB",
         approxBytes = 935L * 1024L * 1024L,
         primaryUrl = "https://modelscope.cn/models/Qwen/Qwen2.5-1.5B-Instruct-GGUF/resolve/master/qwen2.5-1.5b-instruct-q4_0.gguf",
@@ -47,7 +47,7 @@ enum class SlmVariant(
     ),
     QWEN_3B(
         filename = "qwen2.5-3b-instruct-q4_0.gguf",
-        displayName = "Qwen2.5-3B-Instruct (Q4_0 满血版)",
+        displayName = "Qwen2.5-3B-Instruct",
         approxSizeLabel = "~1.85GB",
         approxBytes = 1998L * 1024L * 1024L,
         primaryUrl = "https://modelscope.cn/models/Qwen/Qwen2.5-3B-Instruct-GGUF/resolve/master/qwen2.5-3b-instruct-q4_0.gguf",

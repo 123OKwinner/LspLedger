@@ -248,11 +248,7 @@ fun RulesAiSection(
                                         slmRunningEventId = null
                                         if (slm.ok) {
                                             val finalAmt = slm.amountCents?.takeIf { it > 0L } ?: instantAmt
-                                            val summaryText = if (slm.note.isNotBlank()) {
-                                                "${slm.note} · [本地AI ${slm.latencyMs}ms] ${ev.rawText}"
-                                            } else {
-                                                "[本地AI ${slm.latencyMs}ms] ${ev.rawText}"
-                                            }
+                                            val summaryText = slm.note.ifBlank { ev.rawText }
                                             if (Settings.canDrawOverlays(context)) {
                                                 FloatingConfirmService.show(
                                                     context = context,
@@ -262,9 +258,9 @@ fun RulesAiSection(
                                                     type = slm.recordType,
                                                     suggestedCategory = slm.category
                                                 )
-                                                showTip("识别完成 (${slm.latencyMs}ms)：${slm.recordType.label}「${slm.category}」")
+                                                showTip("识别完成：${slm.recordType.label}「${slm.category}」")
                                             } else {
-                                                showTip("识别结果 (${slm.latencyMs}ms)：${slm.recordType.label}「${slm.category}」¥${formatCents(finalAmt)}（请先授予悬浮窗权限）")
+                                                showTip("识别结果：${slm.recordType.label}「${slm.category}」¥${formatCents(finalAmt)}（请先授予悬浮窗权限）")
                                             }
                                         } else {
                                             showTip("识别失败：${slm.error}")
