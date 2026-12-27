@@ -73,7 +73,7 @@ fun StatsSection(
 
     val currentType = if (modeIndex == 0) RecordType.EXPENSE else RecordType.INCOME
 
-    val (periodLabel, periodItems) = remember(transactions, periodIndex, periodOffset) {
+    val (activeYear, periodLabel, periodItems) = remember(transactions, periodIndex, periodOffset) {
         val cal = Calendar.getInstance()
         if (periodIndex == 0) {
             cal.add(Calendar.MONTH, periodOffset)
@@ -89,7 +89,7 @@ fun StatsSection(
                 add(Calendar.MONTH, 1)
             }.timeInMillis
             val label = "${targetYear}年${targetMonth + 1}月"
-            label to transactions.filter { it.occurredAt in start until end }
+            Triple(targetYear, label, transactions.filter { it.occurredAt in start until end })
         } else {
             cal.add(Calendar.YEAR, periodOffset)
             val targetYear = cal.get(Calendar.YEAR)
@@ -102,8 +102,23 @@ fun StatsSection(
                 set(Calendar.MILLISECOND, 0)
             }.timeInMillis
             val label = "${targetYear}年"
-            label to transactions.filter { it.occurredAt in start until end }
+            Triple(targetYear, label, transactions.filter { it.occurredAt in start until end })
         }
+    }
+
+    val monthly12Expenses: List<Long> = remember(transactions, activeYear) {
+        val buckets = LongArray(12)
+        val cal = Calendar.getInstance()
+        transactions.forEach { tx ->
+            if (tx.type == RecordType.EXPENSE) {
+                cal.timeInMillis = tx.occurredAt
+                if (cal.get(Calendar.YEAR) == activeYear) {
+                    val m = cal.get(Calendar.MONTH)
+                    if (m in 0..11) buckets[m] += tx.amountCents
+                }
+            }
+        }
+        buckets.toList()
     }
 
     val activeStats: List<CategoryStat> = remember(periodItems, currentType) {
@@ -171,7 +186,7 @@ fun StatsSection(
             }
         }
 
-        // 3. Donut chart + Category ranking with crisp vector icons
+        // 3. Donut chart with all category names, percentages & amounts labeled directly on chart
         Card(
             modifier = Modifier
                 .fillMaxWidth()
@@ -191,20 +206,21 @@ fun StatsSection(
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(16.dp),
+                        .padding(horizontal = 12.dp, vertical = 14.dp),
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
                     val labelTextColor = MiuixTheme.colorScheme.onSurface.toArgb()
+                    val subTextColor = MiuixTheme.colorScheme.onSurfaceVariantSummary.toArgb()
                     Box(
                         contentAlignment = Alignment.Center,
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(228.dp)
+                            .height(252.dp)
                     ) {
                         Canvas(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .height(228.dp)
+                                .height(252.dp)
                         ) {
                             val strokeWidth = 20.dp.toPx()
                             val outerRadius = 64.dp.toPx()
@@ -217,6 +233,7 @@ fun StatsSection(
                             data class SliceLabel(
                                 val name: String,
                                 val pct: Int,
+                                val amountCents: Long,
                                 val color: Color,
                                 val cosA: Float,
                                 val sinA: Float,
@@ -246,6 +263,7 @@ fun StatsSection(
                                 val entry = SliceLabel(
                                     name = stat.categoryName,
                                     pct = pct,
+                                    amountCents = stat.totalCents,
                                     color = sliceColor,
                                     cosA = cosA,
                                     sinA = sinA,
@@ -255,9 +273,9 @@ fun StatsSection(
                                 startAngle += sweep
                             }
 
-                            val minGap = 18.dp.toPx()
-                            val topBound = 14.dp.toPx()
-                            val bottomBound = size.height - 14.dp.toPx()
+                            val minGap = 28.dp.toPx()
+                            val topBound = 18.dp.toPx()
+                            val bottomBound = size.height - 18.dp.toPx()
 
                             fun relaxLabels(list: MutableList<SliceLabel>) {
                                 list.sortBy { it.y }
@@ -281,33 +299,39 @@ fun StatsSection(
                             relaxLabels(rightLabels)
                             relaxLabels(leftLabels)
 
-                            val textPaint = android.graphics.Paint().apply {
+                            val titlePaint = android.graphics.Paint().apply {
                                 isAntiAlias = true
                                 color = labelTextColor
-                                textSize = 11.5.sp.toPx()
+                                textSize = 11.sp.toPx()
                                 isFakeBoldText = true
                             }
-                            val textOffsetY = (textPaint.descent() + textPaint.ascent()) / 2f
+                            val amtPaint = android.graphics.Paint().apply {
+                                isAntiAlias = true
+                                color = subTextColor
+                                textSize = 9.5.sp.toPx()
+                            }
                             val lineStroke = 1.2.dp.toPx()
                             val dotRadius = 2.4.dp.toPx()
-                            val elbowR = outerRadius + 11.dp.toPx()
-                            val tickLen = 10.dp.toPx()
+                            val elbowR = outerRadius + 10.dp.toPx()
+                            val tickLen = 9.dp.toPx()
 
                             fun drawSide(list: List<SliceLabel>, isRight: Boolean) {
-                                textPaint.textAlign = if (isRight) {
+                                val align = if (isRight) {
                                     android.graphics.Paint.Align.LEFT
                                 } else {
                                     android.graphics.Paint.Align.RIGHT
                                 }
+                                titlePaint.textAlign = align
+                                amtPaint.textAlign = align
                                 list.forEach { item ->
                                     val p0 = Offset(
                                         cx + item.cosA * (outerRadius + 3.dp.toPx()),
                                         cy + item.sinA * (outerRadius + 3.dp.toPx())
                                     )
                                     val elbowX = if (isRight) {
-                                        max(cx + item.cosA * elbowR, cx + outerRadius + 8.dp.toPx())
+                                        max(cx + item.cosA * elbowR, cx + outerRadius + 7.dp.toPx())
                                     } else {
-                                        minOf(cx + item.cosA * elbowR, cx - outerRadius - 8.dp.toPx())
+                                        minOf(cx + item.cosA * elbowR, cx - outerRadius - 7.dp.toPx())
                                     }
                                     val p1 = Offset(elbowX, item.y)
                                     val endX = if (isRight) elbowX + tickLen else elbowX - tickLen
@@ -332,8 +356,14 @@ fun StatsSection(
                                     drawContext.canvas.nativeCanvas.drawText(
                                         "$shortName ${item.pct}%",
                                         textX,
-                                        item.y - textOffsetY,
-                                        textPaint
+                                        item.y - 1.dp.toPx(),
+                                        titlePaint
+                                    )
+                                    drawContext.canvas.nativeCanvas.drawText(
+                                        "¥${formatCents(item.amountCents)}",
+                                        textX,
+                                        item.y + 10.dp.toPx(),
+                                        amtPaint
                                     )
                                 }
                             }
@@ -354,71 +384,16 @@ fun StatsSection(
                             )
                         }
                     }
-
-                    Spacer(modifier = Modifier.height(16.dp))
-
-                    Column(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        activeStats.forEach { stat ->
-                            val color = parseHexColor(stat.colorHex)
-                            val barFill by animateFloatAsState(
-                                targetValue = stat.ratio.coerceIn(0.03f, 1f),
-                                animationSpec = tween(320, easing = FastOutSlowInEasing),
-                                label = "catBar"
-                            )
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Icon(
-                                    imageVector = CategoryIcons.resolve(stat.iconKey, stat.categoryName),
-                                    contentDescription = stat.categoryName,
-                                    tint = color,
-                                    modifier = Modifier.size(22.dp)
-                                )
-                                Spacer(modifier = Modifier.width(12.dp))
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.SpaceBetween,
-                                        verticalAlignment = Alignment.CenterVertically
-                                    ) {
-                                        Text(
-                                            text = stat.categoryName,
-                                            fontSize = 14.sp,
-                                            fontWeight = FontWeight.Medium
-                                        )
-                                        Text(
-                                            text = "¥${formatCents(stat.totalCents)}",
-                                            fontSize = 13.sp,
-                                            color = MiuixTheme.colorScheme.onSurfaceVariantSummary
-                                        )
-                                    }
-                                    Spacer(modifier = Modifier.height(5.dp))
-                                    Box(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .height(6.dp)
-                                            .clip(RoundedCornerShape(3.dp))
-                                            .background(MiuixTheme.colorScheme.surfaceVariant)
-                                    ) {
-                                        Box(
-                                            modifier = Modifier
-                                                .fillMaxWidth(barFill)
-                                                .height(6.dp)
-                                                .clip(RoundedCornerShape(3.dp))
-                                                .background(color)
-                                        )
-                                    }
-                                }
-                            }
-                        }
-                    }
                 }
             }
         }
+
+        // 4. Yearly 12-month expense breakdown bar chart
+        SmallTitle(text = "${activeYear} 年各月支出（1–12 月）")
+        YearlyMonthlyExpenseCard(
+            year = activeYear,
+            monthlyCents = monthly12Expenses
+        )
 
         // 4. Last 7 days expense trend
         SmallTitle(text = "近 7 天支出趋势")
@@ -621,6 +596,120 @@ private fun formatBarAmount(cents: Long): String {
     }
     if (cents % 10L == 0L) {
         return "${cents / 100L}.${(cents % 100L) / 10L}"
+    }
+    return formatCents(cents)
+}
+
+@Composable
+private fun YearlyMonthlyExpenseCard(
+    year: Int,
+    monthlyCents: List<Long>
+) {
+    val currentMonthIdx = remember { Calendar.getInstance().get(Calendar.MONTH) }
+    var selectedMonth by remember(year, monthlyCents) {
+        val defaultIdx = if (monthlyCents.getOrElse(currentMonthIdx) { 0L } > 0L) {
+            currentMonthIdx
+        } else {
+            monthlyCents.indexOfFirst { it > 0L }.takeIf { it >= 0 } ?: currentMonthIdx
+        }
+        mutableIntStateOf(defaultIdx)
+    }
+
+    val yearTotal = remember(monthlyCents) { monthlyCents.sum() }
+    val maxMonth = remember(monthlyCents) { max(monthlyCents.maxOrNull() ?: 0L, 1L) }
+    val selectedCents = monthlyCents.getOrElse(selectedMonth) { 0L }
+    val barColor = LedgerColors.ExpenseRed
+
+    Card(modifier = Modifier.fillMaxWidth()) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 14.dp, vertical = 16.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "${year}年合计 ¥${formatCents(yearTotal)}",
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.Medium
+                )
+                Text(
+                    text = "${selectedMonth + 1}月 ¥${formatCents(selectedCents)}",
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = if (selectedCents > 0L) barColor else MiuixTheme.colorScheme.onSurfaceVariantSummary
+                )
+            }
+            Spacer(modifier = Modifier.height(12.dp))
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(122.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.Bottom
+            ) {
+                monthlyCents.forEachIndexed { idx, cents ->
+                    val isSelected = idx == selectedMonth
+                    val ratio = (cents.toFloat() / maxMonth.toFloat()).coerceIn(0f, 1f)
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.Bottom,
+                        modifier = Modifier
+                            .weight(1f)
+                            .clickable { selectedMonth = idx }
+                    ) {
+                        if (cents > 0L) {
+                            Text(
+                                text = formatCompactMonthAmount(cents),
+                                fontSize = 9.sp,
+                                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                                color = if (isSelected) barColor else MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                                maxLines = 1,
+                                softWrap = false
+                            )
+                            Spacer(modifier = Modifier.height(3.dp))
+                        }
+                        Box(
+                            modifier = Modifier
+                                .width(12.dp)
+                                .height((ratio * 74f).dp.coerceAtLeast(if (cents > 0L) 6.dp else 3.dp))
+                                .clip(RoundedCornerShape(topStart = 4.dp, topEnd = 4.dp))
+                                .background(
+                                    when {
+                                        cents <= 0L -> MiuixTheme.colorScheme.surfaceVariant
+                                        isSelected -> barColor
+                                        else -> barColor.copy(alpha = 0.65f)
+                                    }
+                                )
+                        )
+                        Spacer(modifier = Modifier.height(5.dp))
+                        Text(
+                            text = "${idx + 1}月",
+                            fontSize = 10.sp,
+                            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
+                            color = if (isSelected) barColor else MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                            maxLines = 1,
+                            softWrap = false
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+private fun formatCompactMonthAmount(cents: Long): String {
+    if (cents >= 1_000_000L) {
+        return String.format(java.util.Locale.US, "%.1fw", cents / 1_000_000.0)
+    }
+    if (cents >= 100_000L) {
+        return String.format(java.util.Locale.US, "%.1fk", cents / 100_000.0)
+    }
+    if (cents % 100L == 0L || cents >= 10_000L) {
+        return (cents / 100L).toString()
     }
     return formatCents(cents)
 }
