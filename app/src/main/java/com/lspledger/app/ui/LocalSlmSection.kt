@@ -33,6 +33,7 @@ import com.lspledger.app.engine.BgeOnnxEncoder
 import com.lspledger.app.engine.BgeOnlineClassifier
 import com.lspledger.app.engine.LocalSlmEngine
 import com.lspledger.app.engine.LocalSlmNative
+import com.lspledger.app.engine.SlmVariant
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -67,18 +68,23 @@ fun LocalSlmCard(
     var bgeTrainedCats by remember { mutableStateOf(0) }
     var bgeTrainedSamples by remember { mutableStateOf(0) }
 
-    // Plan B: Qwen2.5-0.5B GGUF via llama.cpp
-    var slmAvailable by remember { mutableStateOf(LocalSlmEngine.isModelAvailable(context)) }
-    var slmSizeMb by remember { mutableStateOf(LocalSlmEngine.getModelSizeMb(context)) }
-    var slmInMemory by remember { mutableStateOf(LocalSlmEngine.isModelLoadedInMemory()) }
+    // Plan B / Plan C: Qwen2.5-0.5B or 1.5B GGUF via llama.cpp
+    val activeSlmVariant = if (localAiBackend == LocalAiBackend.PLAN_D_QWEN_1_5B) {
+        SlmVariant.QWEN_1_5B
+    } else {
+        SlmVariant.QWEN_0_5B
+    }
+    var slmAvailable by remember(activeSlmVariant) { mutableStateOf(LocalSlmEngine.isModelAvailable(context, activeSlmVariant)) }
+    var slmSizeMb by remember(activeSlmVariant) { mutableStateOf(LocalSlmEngine.getModelSizeMb(context, activeSlmVariant)) }
+    var slmInMemory by remember(activeSlmVariant) { mutableStateOf(LocalSlmEngine.isModelLoadedInMemory(activeSlmVariant)) }
     var slmDownloading by remember { mutableStateOf(false) }
     var slmProgress by remember { mutableFloatStateOf(0f) }
     var slmDownloadText by remember { mutableStateOf("") }
 
-    fun refreshStatus() {
-        slmAvailable = LocalSlmEngine.isModelAvailable(context)
-        slmSizeMb = LocalSlmEngine.getModelSizeMb(context)
-        slmInMemory = LocalSlmEngine.isModelLoadedInMemory()
+    fun refreshStatus(variant: SlmVariant = activeSlmVariant) {
+        slmAvailable = LocalSlmEngine.isModelAvailable(context, variant)
+        slmSizeMb = LocalSlmEngine.getModelSizeMb(context, variant)
+        slmInMemory = LocalSlmEngine.isModelLoadedInMemory(variant)
         bgeAvailable = BgeOnnxEncoder.isModelAvailable(context)
         bgeSizeMb = BgeOnnxEncoder.getModelSizeMb(context)
         bgeInMemory = BgeOnnxEncoder.isLoadedInMemory()
@@ -91,8 +97,8 @@ fun LocalSlmCard(
         }
     }
 
-    LaunchedEffect(Unit) {
-        refreshStatus()
+    LaunchedEffect(activeSlmVariant) {
+        refreshStatus(activeSlmVariant)
     }
 
     val importLauncher = rememberLauncherForActivityResult(
@@ -101,8 +107,8 @@ fun LocalSlmCard(
         if (uri == null) return@rememberLauncherForActivityResult
         scope.launch {
             Toast.makeText(context, "正在导入 GGUF 模型...", Toast.LENGTH_SHORT).show()
-            val res = LocalSlmEngine.importModelFromUri(context, uri)
-            refreshStatus()
+            val res = LocalSlmEngine.importModelFromUri(context, uri, activeSlmVariant)
+            refreshStatus(activeSlmVariant)
             if (res.isSuccess) {
                 Toast.makeText(context, "模型导入成功", Toast.LENGTH_SHORT).show()
             } else {
@@ -115,10 +121,10 @@ fun LocalSlmCard(
 
     SmallTitle(text = "第一步 · 选择并启用本地离线 AI")
     Card(modifier = Modifier.fillMaxWidth()) {
-        val titleText = if (localAiBackend == LocalAiBackend.PLAN_B_SEMANTIC) {
-            "方案 A · BGE 中文语义模型（推荐）"
-        } else {
-            "方案 B · Qwen2.5-0.5B 本地大模型"
+        val titleText = when (localAiBackend) {
+            LocalAiBackend.PLAN_B_SEMANTIC -> "方案 A · BGE 中文语义模型（极速 ~20ms）"
+            LocalAiBackend.PLAN_C_SLM -> "方案 B · Qwen2.5-0.5B Q4_0（轻量 ~1s）"
+            LocalAiBackend.PLAN_D_QWEN_1_5B -> "方案 C · Qwen2.5-1.5B Q4_0（高准度 ~2s）"
         }
         val statusSummary = when (localAiBackend) {
             LocalAiBackend.PLAN_B_SEMANTIC -> if (bgeAvailable) {
@@ -132,14 +138,18 @@ fun LocalSlmCard(
             } else {
                 "首次使用请点下方一键下载 (~102 MB)，支持根据你的账单本地自学习"
             }
-            LocalAiBackend.PLAN_C_SLM -> buildString {
+            LocalAiBackend.PLAN_C_SLM, LocalAiBackend.PLAN_D_QWEN_1_5B -> buildString {
                 if (!LocalSlmNative.isLibraryLoaded) {
                     append("原生推理库未加载")
                 } else if (slmAvailable) {
                     append(String.format(Locale.US, "已就绪 (%.1f MB)", slmSizeMb))
                     append(if (slmInMemory) " · 内存中（空闲2分钟自动释放）" else " · 按需加载")
                 } else {
-                    append("未下载模型（约 400 MB，通用语义理解，约 1 秒/次）")
+                    if (localAiBackend == LocalAiBackend.PLAN_D_QWEN_1_5B) {
+                        append("未下载模型（约 935 MB，理解与分类更准，约 2 秒/次）")
+                    } else {
+                        append("未下载模型（约 350 MB，轻量快速，约 1 秒/次）")
+                    }
                 }
             }
         }
@@ -160,10 +170,10 @@ fun LocalSlmCard(
                     onChangeLocalAiBackend(chosen)
                     Toast.makeText(
                         context,
-                        if (chosen == LocalAiBackend.PLAN_B_SEMANTIC) {
-                            "已切换至方案 A（BGE 语义模型 + 本地自训练）"
-                        } else {
-                            "已切换至方案 B（Qwen2.5-0.5B 本地大模型）"
+                        when (chosen) {
+                            LocalAiBackend.PLAN_B_SEMANTIC -> "已切换至方案 A（BGE 语义模型 + 本地自训练）"
+                            LocalAiBackend.PLAN_C_SLM -> "已切换至方案 B（Qwen2.5-0.5B Q4_0）"
+                            LocalAiBackend.PLAN_D_QWEN_1_5B -> "已切换至方案 C（Qwen2.5-1.5B Q4_0）"
                         },
                         Toast.LENGTH_SHORT
                     ).show()
@@ -352,8 +362,9 @@ fun LocalSlmCard(
                 }
             }
 
-            // Plan B: Qwen2.5-0.5B GGUF
-            if (localAiBackend == LocalAiBackend.PLAN_C_SLM) {
+            // Plan B (Qwen 0.5B Q4_0) & Plan C (Qwen 1.5B Q4_0)
+            if (localAiBackend == LocalAiBackend.PLAN_C_SLM || localAiBackend == LocalAiBackend.PLAN_D_QWEN_1_5B) {
+                val planShortName = if (localAiBackend == LocalAiBackend.PLAN_D_QWEN_1_5B) "方案 C" else "方案 B"
                 if (slmDownloading) {
                     Text(
                         text = slmDownloadText.ifBlank { "正在连接 ModelScope 镜像..." },
@@ -388,11 +399,12 @@ fun LocalSlmCard(
                     ) {
                         Button(
                             onClick = {
+                                val targetVariant = activeSlmVariant
                                 slmDownloading = true
                                 slmProgress = 0f
-                                slmDownloadText = "正在从国内镜像下载 Qwen2.5-0.5B..."
+                                slmDownloadText = "正在从国内镜像下载 ${targetVariant.displayName}..."
                                 scope.launch {
-                                    val res = LocalSlmEngine.downloadModel(context) { dl, total ->
+                                    val res = LocalSlmEngine.downloadModel(context, targetVariant) { dl, total ->
                                         val pct = if (total > 0) dl.toFloat() / total.toFloat() else 0f
                                         slmProgress = pct
                                         slmDownloadText = String.format(
@@ -404,10 +416,10 @@ fun LocalSlmCard(
                                         )
                                     }
                                     slmDownloading = false
-                                    refreshStatus()
+                                    refreshStatus(targetVariant)
                                     if (res.isSuccess) {
                                         onToggleLocalSlm(true)
-                                        Toast.makeText(context, "方案 B 模型下载完成，已自动启用", Toast.LENGTH_SHORT).show()
+                                        Toast.makeText(context, "${planShortName}模型下载完成，已自动启用", Toast.LENGTH_SHORT).show()
                                     } else {
                                         Toast.makeText(
                                             context,
@@ -419,7 +431,11 @@ fun LocalSlmCard(
                             },
                             modifier = Modifier.weight(1.3f)
                         ) {
-                            Text(text = "一键下载方案 B (~400MB)", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                            Text(
+                                text = "一键下载$planShortName (${activeSlmVariant.approxSizeLabel})",
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.SemiBold
+                            )
                         }
 
                         Button(
@@ -440,17 +456,18 @@ fun LocalSlmCard(
                                 .clip(RoundedCornerShape(12.dp))
                                 .background(MiuixTheme.colorScheme.surfaceVariant)
                                 .clickable {
+                                    val targetVariant = activeSlmVariant
                                     scope.launch {
                                         if (slmInMemory) {
                                             withContext(Dispatchers.IO) { LocalSlmEngine.unloadModel() }
-                                            refreshStatus()
+                                            refreshStatus(targetVariant)
                                             Toast.makeText(context, "已从内存卸载模型", Toast.LENGTH_SHORT).show()
                                         } else {
                                             Toast.makeText(context, "正在预热加载模型...", Toast.LENGTH_SHORT).show()
                                             val ok = withContext(Dispatchers.IO) {
-                                                LocalSlmEngine.ensureLoadedSync(context)
+                                                LocalSlmEngine.ensureLoadedSync(context, targetVariant)
                                             }
-                                            refreshStatus()
+                                            refreshStatus(targetVariant)
                                             Toast.makeText(
                                                 context,
                                                 if (ok) "模型已预热加载" else "加载失败",
@@ -475,9 +492,9 @@ fun LocalSlmCard(
                                 .clip(RoundedCornerShape(12.dp))
                                 .background(LedgerColors.ExpenseRed.copy(alpha = 0.12f))
                                 .clickable {
-                                    LocalSlmEngine.deleteModel(context)
-                                    refreshStatus()
-                                    Toast.makeText(context, "已删除方案 B 模型", Toast.LENGTH_SHORT).show()
+                                    LocalSlmEngine.deleteModel(context, activeSlmVariant)
+                                    refreshStatus(activeSlmVariant)
+                                    Toast.makeText(context, "已删除${planShortName}模型", Toast.LENGTH_SHORT).show()
                                 }
                                 .padding(vertical = 10.dp),
                             contentAlignment = Alignment.Center

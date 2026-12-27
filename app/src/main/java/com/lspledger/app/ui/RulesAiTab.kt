@@ -110,7 +110,7 @@ fun RulesAiSection(
                     TextField(
                         value = habitInput,
                         onValueChange = { habitInput = it },
-                        label = "输入你的个人分类偏好（用于方案 B 提示词）",
+                        label = "输入你的个人分类偏好（用于方案 B / 方案 C 提示词）",
                         modifier = Modifier.fillMaxWidth()
                     )
                     Button(

@@ -28,8 +28,9 @@ data class AiConfig(
 }
 
 enum class LocalAiBackend(val code: Int, val label: String) {
-    PLAN_B_SEMANTIC(0, "方案 A · 语义分类(BGE)"),
-    PLAN_C_SLM(1, "方案 B · 本地大模型(Qwen)");
+    PLAN_B_SEMANTIC(0, "方案 A · BGE"),
+    PLAN_C_SLM(1, "方案 B · 0.5B"),
+    PLAN_D_QWEN_1_5B(2, "方案 C · 1.5B");
 
     companion object {
         fun fromCode(code: Int): LocalAiBackend =

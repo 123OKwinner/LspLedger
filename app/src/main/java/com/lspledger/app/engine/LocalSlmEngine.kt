@@ -30,20 +30,40 @@ data class LocalSlmResult(
     val error: String? = null
 )
 
+enum class SlmVariant(
+    val filename: String,
+    val displayName: String,
+    val approxSizeLabel: String,
+    val approxBytes: Long,
+    val primaryUrl: String,
+    val backupUrl: String
+) {
+    QWEN_0_5B(
+        filename = "qwen2.5-0.5b-instruct-q4_0.gguf",
+        displayName = "Qwen2.5-0.5B-Instruct (Q4_0 极速版)",
+        approxSizeLabel = "~350MB",
+        approxBytes = 353L * 1024L * 1024L,
+        primaryUrl = "https://modelscope.cn/models/Qwen/Qwen2.5-0.5B-Instruct-GGUF/resolve/master/qwen2.5-0.5b-instruct-q4_0.gguf",
+        backupUrl = "https://hf-mirror.com/Qwen/Qwen2.5-0.5B-Instruct-GGUF/resolve/main/qwen2.5-0.5b-instruct-q4_0.gguf"
+    ),
+    QWEN_1_5B(
+        filename = "qwen2.5-1.5b-instruct-q4_0.gguf",
+        displayName = "Qwen2.5-1.5B-Instruct (Q4_0 高准度版)",
+        approxSizeLabel = "~935MB",
+        approxBytes = 935L * 1024L * 1024L,
+        primaryUrl = "https://modelscope.cn/models/Qwen/Qwen2.5-1.5B-Instruct-GGUF/resolve/master/qwen2.5-1.5b-instruct-q4_0.gguf",
+        backupUrl = "https://hf-mirror.com/Qwen/Qwen2.5-1.5B-Instruct-GGUF/resolve/main/qwen2.5-1.5b-instruct-q4_0.gguf"
+    )
+}
+
 /**
- * On-device Small Language Model (SLM) bill recognition engine powered by llama.cpp + Qwen2.5-0.5B-Instruct (Q4_K_M).
- * Runs 100% locally offline on ARM64 NEON+dotprod CPU with zero network calls during inference.
+ * On-device Small Language Model (SLM) bill recognition engine powered by llama.cpp + Qwen2.5 (Q4_0 KleidiAI).
+ * Supports both Qwen2.5-0.5B (Plan B) and Qwen2.5-1.5B (Plan C) coexisting on disk.
+ * Runs 100% locally offline on ARM64 NEON+dotprod+i8mm CPU with zero network calls during inference.
  */
 object LocalSlmEngine {
     private const val TAG = "LspLedgerSLM"
     const val DEFAULT_MODEL_FILENAME = "qwen2.5-0.5b-instruct-q4_0.gguf"
-    const val MODEL_DISPLAY_NAME = "Qwen2.5-0.5B-Instruct (Q4_0 极速版, ~350MB)"
-
-    // Official Alibaba ModelScope mirror (Q4_0 unlocks Snapdragon 8 Gen 2 ARM KleidiAI i8mm kernels)
-    const val PRIMARY_MODEL_URL =
-        "https://modelscope.cn/models/Qwen/Qwen2.5-0.5B-Instruct-GGUF/resolve/master/qwen2.5-0.5b-instruct-q4_0.gguf"
-    const val BACKUP_MODEL_URL =
-        "https://hf-mirror.com/Qwen/Qwen2.5-0.5B-Instruct-GGUF/resolve/main/qwen2.5-0.5b-instruct-q4_0.gguf"
 
     private const val MIN_VALID_MODEL_BYTES = 50L * 1024L * 1024L // 50 MB sanity check
     private const val IDLE_UNLOAD_SECONDS = 120L // Auto-free RAM after 2 minutes of inactivity
@@ -51,6 +71,8 @@ object LocalSlmEngine {
     private val idleScheduler = Executors.newSingleThreadScheduledExecutor()
     @Volatile
     private var idleUnloadFuture: ScheduledFuture<*>? = null
+    @Volatile
+    private var loadedVariant: SlmVariant? = null
 
     private fun resetIdleUnloadTimer() {
         idleUnloadFuture?.cancel(false)
@@ -73,71 +95,85 @@ object LocalSlmEngine {
         return dir
     }
 
-    fun getModelFile(context: Context): File {
+    fun getModelFile(context: Context, variant: SlmVariant = SlmVariant.QWEN_0_5B): File {
         val dir = getModelsDir(context)
-        val defaultFile = File(dir, DEFAULT_MODEL_FILENAME)
-        if (defaultFile.exists() && defaultFile.length() >= MIN_VALID_MODEL_BYTES) {
-            return defaultFile
+        val exactFile = File(dir, variant.filename)
+        if (exactFile.exists() && exactFile.length() >= MIN_VALID_MODEL_BYTES) {
+            return exactFile
         }
-        // Also accept any user-imported .gguf file placed in models/
-        val anyGguf = dir.listFiles()
-            ?.firstOrNull { it.isFile && it.name.endsWith(".gguf", ignoreCase = true) && it.length() >= MIN_VALID_MODEL_BYTES }
-        return anyGguf ?: defaultFile
+        // For 0.5B slot, also accept legacy/user-imported .gguf files that don't belong to 1.5B
+        if (variant == SlmVariant.QWEN_0_5B) {
+            val anyOtherGguf = dir.listFiles()?.firstOrNull {
+                it.isFile &&
+                    it.name.endsWith(".gguf", ignoreCase = true) &&
+                    !it.name.equals(SlmVariant.QWEN_1_5B.filename, ignoreCase = true) &&
+                    it.length() >= MIN_VALID_MODEL_BYTES
+            }
+            if (anyOtherGguf != null) return anyOtherGguf
+        }
+        return exactFile
     }
 
-    fun isModelAvailable(context: Context): Boolean {
-        val f = getModelFile(context)
+    fun isModelAvailable(context: Context, variant: SlmVariant = SlmVariant.QWEN_0_5B): Boolean {
+        val f = getModelFile(context, variant)
         return f.exists() && f.length() >= MIN_VALID_MODEL_BYTES
     }
 
-    fun getModelSizeMb(context: Context): Double {
-        val f = getModelFile(context)
+    fun getModelSizeMb(context: Context, variant: SlmVariant = SlmVariant.QWEN_0_5B): Double {
+        val f = getModelFile(context, variant)
         return if (f.exists()) f.length() / (1024.0 * 1024.0) else 0.0
     }
 
-    fun isModelLoadedInMemory(): Boolean =
-        LocalSlmNative.isLibraryLoaded && LocalSlmNative.nativeIsLoaded()
+    fun isModelLoadedInMemory(variant: SlmVariant? = null): Boolean {
+        if (!LocalSlmNative.isLibraryLoaded || !LocalSlmNative.nativeIsLoaded()) return false
+        return variant == null || loadedVariant == variant
+    }
 
     fun cancelDownload() {
         cancelDownloadFlag.set(true)
     }
 
-    fun deleteModel(context: Context): Boolean {
-        unloadModel()
+    fun deleteModel(context: Context, variant: SlmVariant = SlmVariant.QWEN_0_5B): Boolean {
+        if (loadedVariant == variant) {
+            unloadModel()
+        }
         val dir = getModelsDir(context)
         var deleted = false
-        dir.listFiles()?.forEach { f ->
-            if (f.isFile && (f.name.endsWith(".gguf", true) || f.name.endsWith(".tmp", true))) {
-                if (f.delete()) deleted = true
-            }
-        }
+        val target = getModelFile(context, variant)
+        if (target.exists() && target.delete()) deleted = true
+        val tmp = File(dir, "${variant.filename}.tmp")
+        if (tmp.exists() && tmp.delete()) deleted = true
         return deleted
     }
 
     fun unloadModel() {
+        loadedVariant = null
         if (LocalSlmNative.isLibraryLoaded) {
             LocalSlmNative.nativeUnloadModel()
         }
     }
 
-    fun ensureLoadedSync(context: Context): Boolean {
+    fun ensureLoadedSync(context: Context, variant: SlmVariant = SlmVariant.QWEN_0_5B): Boolean {
         if (!LocalSlmNative.isLibraryLoaded) return false
-        val file = getModelFile(context)
+        val file = getModelFile(context, variant)
         if (!file.exists() || file.length() < MIN_VALID_MODEL_BYTES) return false
-        if (LocalSlmNative.nativeIsLoaded()) return true
+        if (LocalSlmNative.nativeIsLoaded() && loadedVariant == variant) return true
 
         val cores = Runtime.getRuntime().availableProcessors()
         val threads = cores.coerceIn(2, 4)
         // Compact n_ctx = 512 cuts KV cache RAM by 3x and speeds up initialization
-        return LocalSlmNative.nativeLoadModel(file.absolutePath, 512, threads)
+        val ok = LocalSlmNative.nativeLoadModel(file.absolutePath, 512, threads)
+        loadedVariant = if (ok) variant else null
+        return ok
     }
 
     suspend fun downloadModel(
         context: Context,
+        variant: SlmVariant = SlmVariant.QWEN_0_5B,
         onProgress: (downloadedBytes: Long, totalBytes: Long) -> Unit
     ): Result<File> = withContext(Dispatchers.IO) {
         cancelDownloadFlag.set(false)
-        val urls = listOf(PRIMARY_MODEL_URL, BACKUP_MODEL_URL)
+        val urls = listOf(variant.primaryUrl, variant.backupUrl)
         var lastError: Throwable? = null
 
         for (urlStr in urls) {
@@ -145,7 +181,7 @@ object LocalSlmEngine {
                 return@withContext Result.failure(IllegalStateException("下载已取消"))
             }
             val attempt = runCatching {
-                downloadFromUrl(context, urlStr, onProgress)
+                downloadFromUrl(context, variant, urlStr, onProgress)
             }
             if (attempt.isSuccess) return@withContext attempt
             lastError = attempt.exceptionOrNull()
@@ -156,6 +192,7 @@ object LocalSlmEngine {
 
     private fun downloadFromUrl(
         context: Context,
+        variant: SlmVariant,
         initialUrl: String,
         onProgress: (Long, Long) -> Unit
     ): File {
@@ -189,12 +226,12 @@ object LocalSlmEngine {
         }
 
         val activeConn = conn ?: throw IllegalStateException("重定向次数过多")
-        val targetFile = File(getModelsDir(context), DEFAULT_MODEL_FILENAME)
-        val tmpFile = File(getModelsDir(context), "$DEFAULT_MODEL_FILENAME.tmp")
+        val targetFile = File(getModelsDir(context), variant.filename)
+        val tmpFile = File(getModelsDir(context), "${variant.filename}.tmp")
         if (tmpFile.exists()) tmpFile.delete()
 
         try {
-            val totalBytes = activeConn.contentLengthLong.takeIf { it > 0 } ?: (491L * 1024L * 1024L)
+            val totalBytes = activeConn.contentLengthLong.takeIf { it > 0 } ?: variant.approxBytes
             var downloaded = 0L
             var lastNotifyTime = 0L
 
@@ -221,6 +258,7 @@ object LocalSlmEngine {
             if (downloaded < MIN_VALID_MODEL_BYTES) {
                 throw IllegalStateException("下载文件不完整（仅 ${downloaded / 1024 / 1024} MB）")
             }
+            if (loadedVariant == variant) unloadModel()
             if (targetFile.exists()) targetFile.delete()
             if (!tmpFile.renameTo(targetFile)) {
                 throw IllegalStateException("保存模型文件失败")
@@ -234,10 +272,14 @@ object LocalSlmEngine {
         }
     }
 
-    suspend fun importModelFromUri(context: Context, uri: Uri): Result<File> = withContext(Dispatchers.IO) {
+    suspend fun importModelFromUri(
+        context: Context,
+        uri: Uri,
+        variant: SlmVariant = SlmVariant.QWEN_0_5B
+    ): Result<File> = withContext(Dispatchers.IO) {
         runCatching {
-            val targetFile = File(getModelsDir(context), DEFAULT_MODEL_FILENAME)
-            val tmpFile = File(getModelsDir(context), "$DEFAULT_MODEL_FILENAME.tmp")
+            val targetFile = File(getModelsDir(context), variant.filename)
+            val tmpFile = File(getModelsDir(context), "${variant.filename}.tmp")
             if (tmpFile.exists()) tmpFile.delete()
             context.contentResolver.openInputStream(uri)?.use { input ->
                 FileOutputStream(tmpFile).use { output ->
@@ -248,7 +290,7 @@ object LocalSlmEngine {
                 tmpFile.delete()
                 throw IllegalStateException("文件过小，不是有效的 GGUF 模型")
             }
-            unloadModel()
+            if (loadedVariant == variant) unloadModel()
             if (targetFile.exists()) targetFile.delete()
             if (!tmpFile.renameTo(targetFile)) {
                 tmpFile.delete()
@@ -259,22 +301,23 @@ object LocalSlmEngine {
     }
 
     /**
-     * Synchronous single-shot bill recognition using local Qwen2.5-0.5B-Instruct.
-     * Pre-seeds '{' in the assistant turn so the 0.5B model emits compact JSON immediately.
+     * Synchronous single-shot bill recognition using local Qwen2.5 (0.5B or 1.5B Q4_0).
+     * Uses KV-cache prefix reuse + compact pipe output + deterministic direction guardrail.
      */
     fun parseBillSync(
         context: Context,
         source: String,
         rawText: String,
         categories: List<CategoryEntity>,
-        customHabitPrompt: String = ""
+        customHabitPrompt: String = "",
+        variant: SlmVariant = SlmVariant.QWEN_0_5B
     ): LocalSlmResult {
         val startMs = System.currentTimeMillis()
         if (!LocalSlmNative.isLibraryLoaded) {
             return LocalSlmResult(ok = false, error = "本地推理库未加载")
         }
-        if (!ensureLoadedSync(context)) {
-            return LocalSlmResult(ok = false, error = "未找到本地模型或加载失败，请先下载或导入 GGUF 模型")
+        if (!ensureLoadedSync(context, variant)) {
+            return LocalSlmResult(ok = false, error = "未找到 ${variant.displayName} 或加载失败，请先下载模型")
         }
 
         val expenseNames = categories.filter { it.type == RecordType.EXPENSE }.map { it.name }
@@ -282,7 +325,13 @@ object LocalSlmEngine {
         val incomeNames = categories.filter { it.type == RecordType.INCOME }.map { it.name }
             .ifEmpty { listOf("工资", "红包", "转账", "退款", "理财收益", "其他收入") }
 
+        val definiteDir = detectDefiniteDirection(rawText)
         val cleanRaw = preprocessRawForSlm(rawText)
+        val dirHint = when (definiteDir) {
+            RecordType.EXPENSE -> "[支出] "
+            RecordType.INCOME -> "[收入] "
+            null -> ""
+        }
         val habitLine = if (customHabitPrompt.isNotBlank()) {
             "\n偏好：${customHabitPrompt.trim().take(80)}"
         } else {
@@ -302,14 +351,14 @@ object LocalSlmEngine {
             append("规则：付款/消费/扣款/发红包/转出=支出；收款/到账/收红包/退款=收入；仅待你收款提示=非账单。金额取原文数字。")
             append(habitLine)
             append("<|im_end|>\n")
-            append("<|im_start|>user\n微信转账已收款 | ¥50.00 | 对方:张三<|im_end|>\n")
+            append("<|im_start|>user\n[收入] 微信转账已收款 | ¥50.00 | 对方:张三<|im_end|>\n")
             append("<|im_start|>assistant\n收入|50.00|").append(transferIncomeCat).append("|张三转账<|im_end|>\n")
-            append("<|im_start|>user\n微信支付 | 瑞幸咖啡 付款14.90元<|im_end|>\n")
+            append("<|im_start|>user\n[支出] 微信支付 | 瑞幸咖啡 付款14.90元<|im_end|>\n")
             append("<|im_start|>assistant\n支出|14.90|").append(foodExpenseCat).append("|瑞幸咖啡<|im_end|>\n")
         }
 
         // Dynamic per-bill suffix (~20-40 tokens only!)
-        val suffix = "<|im_start|>user\n$cleanRaw<|im_end|>\n<|im_start|>assistant\n"
+        val suffix = "<|im_start|>user\n$dirHint$cleanRaw<|im_end|>\n<|im_start|>assistant\n"
 
         // Boost thread priority briefly so Snapdragon 8 Gen 2 schedules inference on big cores
         val prevPriority = android.os.Process.getThreadPriority(android.os.Process.myTid())
@@ -332,7 +381,84 @@ object LocalSlmEngine {
             )
         }
 
-        return parseCompactPipeOutput(firstLine, expenseNames, incomeNames, latencyMs)
+        val parsed = parseCompactPipeOutput(firstLine, expenseNames, incomeNames, latencyMs)
+        return applyDirectionGuardrail(parsed, definiteDir, rawText, expenseNames, incomeNames)
+    }
+
+    /**
+     * Deterministic direction detector for unambiguous WeChat/Alipay payment cues.
+     * Prevents small Q4_0 models from flipping 支出/收入 on clear transfers, red packets, or payments.
+     */
+    internal fun detectDefiniteDirection(rawText: String): RecordType? {
+        val text = rawText.trim()
+        val lower = text.lowercase()
+
+        // High-confidence EXPENSE signals
+        val isExplicitOutgoing =
+            text.contains("微信转账转出") ||
+                text.contains("你发起了一笔转账") ||
+                text.contains("你向") ||
+                text.contains("发出的红包") ||
+                text.contains("发出红包") ||
+                text.contains("付款成功") ||
+                text.contains("支付成功") ||
+                text.contains("微信支付凭证") ||
+                text.contains("扣款成功") ||
+                text.contains("消费成功") ||
+                text.contains("你有一笔支出") ||
+                text.contains("付款给") ||
+                text.contains("已付款") ||
+                text.contains("免密支付") ||
+                text.contains("扫二维码付款") ||
+                (lower.contains("issend=1") && (text.contains("转账") || text.contains("红包")))
+
+        // High-confidence INCOME signals
+        val isExplicitIncoming =
+            text.contains("微信转账已收款") ||
+                text.contains("你已收款") ||
+                text.contains("已存入零钱") ||
+                text.contains("收款到账") ||
+                text.contains("收到一笔转账") ||
+                text.contains("收到转账") ||
+                text.contains("收到红包") ||
+                text.contains("收到了你的红包") == false && text.contains("领取了红包") && lower.contains("issend=0") ||
+                text.contains("二维码收款") ||
+                text.contains("扫码收款") ||
+                text.contains("退款成功") ||
+                text.contains("退款到账") ||
+                text.contains("已退回") ||
+                text.contains("收入") && text.contains("到账")
+
+        return when {
+            isExplicitOutgoing && !isExplicitIncoming -> RecordType.EXPENSE
+            isExplicitIncoming && !isExplicitOutgoing -> RecordType.INCOME
+            else -> null
+        }
+    }
+
+    private fun applyDirectionGuardrail(
+        result: LocalSlmResult,
+        definiteDir: RecordType?,
+        rawText: String,
+        expenseNames: List<String>,
+        incomeNames: List<String>
+    ): LocalSlmResult {
+        if (!result.ok || !result.isBill || definiteDir == null || result.recordType == definiteDir) {
+            return result
+        }
+        val allowed = if (definiteDir == RecordType.EXPENSE) expenseNames else incomeNames
+        val remappedCat = when {
+            result.category in allowed -> result.category
+            rawText.contains("红包") -> allowed.firstOrNull { it.contains("红包") }
+            rawText.contains("转账") -> allowed.firstOrNull { it.contains("转账") }
+            rawText.contains("退款") || rawText.contains("退回") -> allowed.firstOrNull { it.contains("退款") }
+            else -> null
+        } ?: if (definiteDir == RecordType.EXPENSE) "其他支出" else "其他收入"
+
+        return result.copy(
+            recordType = definiteDir,
+            category = remappedCat
+        )
     }
 
     private fun parseCompactPipeOutput(
@@ -403,8 +529,9 @@ object LocalSlmEngine {
 
     /**
      * Unified entry point that dispatches to whichever local AI model the user selected:
-     * - Plan B: Lightweight on-device semantic classifier (<5ms, zero RAM overhead, learns from user history)
-     * - Plan C: Qwen2.5-0.5B-Instruct GGUF via llama.cpp (KleidiAI + i8mm accelerated)
+     * - Plan A: Lightweight on-device BGE semantic classifier (~20ms, learns from user history)
+     * - Plan B: Qwen2.5-0.5B-Instruct Q4_0 GGUF via llama.cpp (KleidiAI + i8mm, ~1s)
+     * - Plan C: Qwen2.5-1.5B-Instruct Q4_0 GGUF via llama.cpp (KleidiAI + i8mm, higher accuracy)
      */
     fun parseBillWithSelectedBackend(
         context: Context,
@@ -419,7 +546,10 @@ object LocalSlmEngine {
                 BgeOnlineClassifier.classifySync(context, source, rawText, categories)
             }
             com.lspledger.app.data.LocalAiBackend.PLAN_C_SLM -> {
-                parseBillSync(context, source, rawText, categories, customHabitPrompt)
+                parseBillSync(context, source, rawText, categories, customHabitPrompt, SlmVariant.QWEN_0_5B)
+            }
+            com.lspledger.app.data.LocalAiBackend.PLAN_D_QWEN_1_5B -> {
+                parseBillSync(context, source, rawText, categories, customHabitPrompt, SlmVariant.QWEN_1_5B)
             }
         }
     }
@@ -428,7 +558,8 @@ object LocalSlmEngine {
         val backend = com.lspledger.app.data.AppPreferences(context).getLocalAiBackend()
         return when (backend) {
             com.lspledger.app.data.LocalAiBackend.PLAN_B_SEMANTIC -> true
-            com.lspledger.app.data.LocalAiBackend.PLAN_C_SLM -> isModelAvailable(context)
+            com.lspledger.app.data.LocalAiBackend.PLAN_C_SLM -> isModelAvailable(context, SlmVariant.QWEN_0_5B)
+            com.lspledger.app.data.LocalAiBackend.PLAN_D_QWEN_1_5B -> isModelAvailable(context, SlmVariant.QWEN_1_5B)
         }
     }
 
