@@ -87,16 +87,54 @@ object LocalSlmEngine {
         )
     }
 
+    /**
+     * Store models in internal native F2FS/ext4 storage (`filesDir/models`) rather than FUSE `/sdcard/Android/data/...`.
+     * Android FUSE throttles background mmap/read I/O heavily (up to ~19s on HyperOS); native filesDir loads in <100ms.
+     */
     fun getModelsDir(context: Context): File {
-        val dir = context.applicationContext.getExternalFilesDir("models")
-            ?: File(context.applicationContext.filesDir, "models")
+        val dir = File(context.applicationContext.filesDir, "models")
         if (!dir.exists()) dir.mkdirs()
         return dir
     }
 
+    private fun getLegacyExternalModelsDir(context: Context): File? =
+        context.applicationContext.getExternalFilesDir("models")
+
     fun getModelFile(context: Context, variant: SlmVariant = SlmVariant.QWEN_1_5B): File {
         val dir = getModelsDir(context)
-        return File(dir, variant.filename)
+        val internalFile = File(dir, variant.filename)
+        if (internalFile.exists() && internalFile.length() >= MIN_VALID_MODEL_BYTES) {
+            return internalFile
+        }
+        val legacyFile = getLegacyExternalModelsDir(context)?.let { File(it, variant.filename) }
+        if (legacyFile != null && legacyFile.exists() && legacyFile.length() >= MIN_VALID_MODEL_BYTES) {
+            return legacyFile
+        }
+        return internalFile
+    }
+
+    private fun migrateLegacyModelIfNeeded(context: Context, variant: SlmVariant): File {
+        val internalFile = File(getModelsDir(context), variant.filename)
+        if (internalFile.exists() && internalFile.length() >= MIN_VALID_MODEL_BYTES) {
+            return internalFile
+        }
+        val legacyFile = getLegacyExternalModelsDir(context)?.let { File(it, variant.filename) }
+            ?: return internalFile
+        if (!legacyFile.exists() || legacyFile.length() < MIN_VALID_MODEL_BYTES) {
+            return internalFile
+        }
+        val migrated = runCatching {
+            val tmp = File(getModelsDir(context), "${variant.filename}.mig")
+            legacyFile.copyTo(tmp, overwrite = true)
+            if (tmp.renameTo(internalFile)) {
+                legacyFile.delete()
+                true
+            } else {
+                tmp.delete()
+                false
+            }
+        }.getOrDefault(false)
+        return if (migrated) internalFile else legacyFile
     }
 
     fun isModelAvailable(context: Context, variant: SlmVariant = SlmVariant.QWEN_1_5B): Boolean {
@@ -144,7 +182,7 @@ object LocalSlmEngine {
 
     fun ensureLoadedSync(context: Context, variant: SlmVariant = SlmVariant.QWEN_1_5B): Boolean {
         if (!LocalSlmNative.isLibraryLoaded) return false
-        val file = getModelFile(context, variant)
+        val file = migrateLegacyModelIfNeeded(context, variant)
         if (!file.exists() || file.length() < MIN_VALID_MODEL_BYTES) return false
         if (LocalSlmNative.nativeIsLoaded() && loadedVariant == variant) return true
 

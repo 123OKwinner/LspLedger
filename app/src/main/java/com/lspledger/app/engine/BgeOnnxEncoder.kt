@@ -55,10 +55,21 @@ object BgeOnnxEncoder {
     private var tokenizer: ChineseWordPieceTokenizer? = null
 
     fun getBgeDir(context: Context): File {
-        val base = context.applicationContext.getExternalFilesDir("models")
-            ?: File(context.applicationContext.filesDir, "models")
-        val dir = File(base, "bge")
+        val dir = File(LocalSlmEngine.getModelsDir(context), "bge")
         if (!dir.exists()) dir.mkdirs()
+        // One-time transparent migration from legacy FUSE external storage if present
+        val legacyDir = context.applicationContext.getExternalFilesDir("models")?.let { File(it, "bge") }
+        if (legacyDir != null && legacyDir.exists() && !File(dir, MODEL_FILENAME).exists()) {
+            legacyDir.listFiles()?.forEach { src ->
+                if (src.isFile) {
+                    val dst = File(dir, src.name)
+                    runCatching {
+                        src.copyTo(dst, overwrite = true)
+                        src.delete()
+                    }
+                }
+            }
+        }
         return dir
     }
 
