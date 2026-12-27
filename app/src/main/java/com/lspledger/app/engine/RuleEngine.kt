@@ -21,7 +21,8 @@ data class RuleMatchResult(
     val recordType: RecordType = RecordType.EXPENSE,
     val amountCents: Long? = null,
     val merchant: String = "",
-    val tags: List<String> = emptyList()
+    val tags: List<String> = emptyList(),
+    val isCustomRule: Boolean = false
 )
 
 /**
@@ -68,7 +69,8 @@ class LocalKotlinRuleEngine : RuleEngine {
                     recordType = rule.recordType,
                     amountCents = amountCents,
                     merchant = merchant,
-                    tags = rule.targetTags
+                    tags = rule.targetTags,
+                    isCustomRule = true
                 )
             }
         }

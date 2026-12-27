@@ -1,6 +1,7 @@
 package com.lspledger.app.ui
 
 import android.os.Bundle
+import android.provider.Settings
 import android.widget.Toast
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateContentSize
@@ -50,7 +51,9 @@ import com.lspledger.app.data.formatCents
 import com.lspledger.app.engine.AiRuleGenerator
 import com.lspledger.app.engine.AiRuleResult
 import com.lspledger.app.engine.LocalKotlinRuleEngine
+import com.lspledger.app.engine.LocalSlmEngine
 import com.lspledger.app.ipc.BillIngestProvider
+import com.lspledger.app.overlay.FloatingConfirmService
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -67,11 +70,13 @@ fun RulesAiSection(
     ruleEngine: LocalKotlinRuleEngine,
     aiConfig: AiConfig,
     localSlmEnabled: Boolean,
+    slmPriorityFirst: Boolean,
     categories: List<CategoryEntity>,
     customRules: List<CustomRuleEntity>,
     rawEvents: List<RawEventItem>,
     correctionLogs: List<CorrectionLogItem>,
     onToggleLocalSlm: (Boolean) -> Unit,
+    onToggleSlmPriority: (Boolean) -> Unit,
     onSaveAiConfig: (baseUrl: String, model: String, apiKey: String, habitPrompt: String) -> Unit,
     onAddRule: (CustomRuleEntity) -> Unit,
     onToggleRule: (Long, Boolean) -> Unit,
@@ -101,6 +106,7 @@ fun RulesAiSection(
     var draftRules by remember { mutableStateOf<List<CustomRuleEntity>>(emptyList()) }
     var expandedEventId by remember { mutableStateOf<Long?>(null) }
     var showAllEvents by remember { mutableStateOf(false) }
+    var slmRunningEventId by remember { mutableStateOf<Long?>(null) }
 
     fun showTip(msg: String) {
         Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
@@ -137,9 +143,9 @@ fun RulesAiSection(
         // 0. On-Device Small Language Model (Qwen2.5-0.5B via llama.cpp)
         LocalSlmCard(
             localSlmEnabled = localSlmEnabled,
-            categories = categories,
-            customHabitPrompt = aiConfig.customHabitPrompt,
-            onToggleLocalSlm = onToggleLocalSlm
+            slmPriorityFirst = slmPriorityFirst,
+            onToggleLocalSlm = onToggleLocalSlm,
+            onToggleSlmPriority = onToggleSlmPriority
         )
 
         // 1. AI Config Card
@@ -708,54 +714,118 @@ fun RulesAiSection(
                             color = MiuixTheme.colorScheme.onSurfaceVariantSummary
                         )
 
-                        // Always-visible action buttons
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            Button(
-                                onClick = {
-                                    scope.launch {
-                                        val status = withContext(Dispatchers.IO) {
-                                            val extras = Bundle().apply {
-                                                putString(BillIngestProvider.KEY_SOURCE, ev.source)
-                                                putString(BillIngestProvider.KEY_RAW_TEXT, ev.rawText)
-                                                putBoolean(BillIngestProvider.KEY_BYPASS_DEDUP, true)
-                                            }
-                                            val reply = context.contentResolver.call(
-                                                BillIngestProvider.CONTENT_URI,
-                                                BillIngestProvider.METHOD_INGEST_BILL,
-                                                null,
-                                                extras
-                                            )
-                                            reply?.getString(BillIngestProvider.KEY_STATUS) ?: "ERROR"
+                        // Always-visible action buttons (2x2 clean grid)
+                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                val isSlmRunning = slmRunningEventId == ev.id
+                                Button(
+                                    onClick = {
+                                        if (slmRunningEventId != null) return@Button
+                                        if (!LocalSlmEngine.isModelAvailable(context)) {
+                                            showTip("请先在上方「本地离线小模型」下载或导入模型")
+                                            return@Button
                                         }
-                                        lastDispatchResult = "重新匹配结果：$status"
-                                        showTip("已重新匹配（$status）")
-                                        onRefreshAll()
-                                    }
-                                },
-                                modifier = Modifier.weight(1f)
-                            ) {
-                                Text(text = "重新匹配规则", fontSize = 12.sp)
-                            }
-                            Button(
-                                onClick = {
-                                    testBillInput = ev.rawText
-                                    if (!aiLoading) triggerAiForSample(ev.rawText)
-                                },
-                                modifier = Modifier.weight(1f)
-                            ) {
-                                Text(text = "AI 写规则", fontSize = 12.sp)
-                            }
-                            Button(
-                                onClick = {
-                                    testBillInput = ev.rawText
-                                    lastDispatchResult = "已填入上方沙盒输入框"
-                                    showTip("已填入上方沙盒，可上滑查看试算结果")
+                                        slmRunningEventId = ev.id
+                                        showTip("正在用本地 AI 识别...")
+                                        scope.launch {
+                                            val slm = withContext(Dispatchers.IO) {
+                                                LocalSlmEngine.parseBillSync(
+                                                    context = context,
+                                                    source = ev.source,
+                                                    rawText = ev.rawText,
+                                                    categories = categories,
+                                                    customHabitPrompt = aiConfig.customHabitPrompt
+                                                )
+                                            }
+                                            slmRunningEventId = null
+                                            if (slm.ok) {
+                                                val fallbackAmt = ev.amountCents
+                                                    ?: ruleEngine.evaluateRawBill(ev.source, ev.rawText, customRules).amountCents
+                                                    ?: 0L
+                                                val finalAmt = slm.amountCents?.takeIf { it > 0L } ?: fallbackAmt
+                                                val summaryText = if (slm.note.isNotBlank()) {
+                                                    "${slm.note} · [本地AI ${slm.latencyMs}ms] ${ev.rawText}"
+                                                } else {
+                                                    "[本地AI ${slm.latencyMs}ms] ${ev.rawText}"
+                                                }
+                                                if (Settings.canDrawOverlays(context)) {
+                                                    FloatingConfirmService.show(
+                                                        context = context,
+                                                        source = ev.source,
+                                                        rawText = summaryText,
+                                                        amountCents = finalAmt,
+                                                        type = slm.recordType,
+                                                        suggestedCategory = slm.category
+                                                    )
+                                                    showTip("本地 AI (${slm.latencyMs}ms)：${slm.recordType.label}「${slm.category}」")
+                                                } else {
+                                                    showTip("本地 AI (${slm.latencyMs}ms)：${slm.recordType.label}「${slm.category}」¥${formatCents(finalAmt)}（请先授予悬浮窗权限）")
+                                                }
+                                            } else {
+                                                showTip("本地 AI 识别失败：${slm.error}")
+                                            }
+                                        }
+                                    },
+                                    modifier = Modifier.weight(1f)
+                                ) {
+                                    Text(
+                                        text = if (isSlmRunning) "本地识别中..." else "本地 AI 识别",
+                                        fontSize = 12.sp
+                                    )
                                 }
+                                Button(
+                                    onClick = {
+                                        scope.launch {
+                                            val status = withContext(Dispatchers.IO) {
+                                                val extras = Bundle().apply {
+                                                    putString(BillIngestProvider.KEY_SOURCE, ev.source)
+                                                    putString(BillIngestProvider.KEY_RAW_TEXT, ev.rawText)
+                                                    putBoolean(BillIngestProvider.KEY_BYPASS_DEDUP, true)
+                                                }
+                                                val reply = context.contentResolver.call(
+                                                    BillIngestProvider.CONTENT_URI,
+                                                    BillIngestProvider.METHOD_INGEST_BILL,
+                                                    null,
+                                                    extras
+                                                )
+                                                reply?.getString(BillIngestProvider.KEY_STATUS) ?: "ERROR"
+                                            }
+                                            lastDispatchResult = "重新匹配结果：$status"
+                                            showTip("已重新匹配（$status）")
+                                            onRefreshAll()
+                                        }
+                                    },
+                                    modifier = Modifier.weight(1f)
+                                ) {
+                                    Text(text = "重新匹配规则", fontSize = 12.sp)
+                                }
+                            }
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
-                                Text(text = "进沙盒", fontSize = 12.sp)
+                                Button(
+                                    onClick = {
+                                        testBillInput = ev.rawText
+                                        if (!aiLoading) triggerAiForSample(ev.rawText)
+                                    },
+                                    modifier = Modifier.weight(1f)
+                                ) {
+                                    Text(text = "云端 AI 写规则", fontSize = 12.sp)
+                                }
+                                Button(
+                                    onClick = {
+                                        testBillInput = ev.rawText
+                                        lastDispatchResult = "已填入上方沙盒输入框"
+                                        showTip("已填入上方沙盒，可上滑查看试算结果")
+                                    },
+                                    modifier = Modifier.weight(1f)
+                                ) {
+                                    Text(text = "进沙盒", fontSize = 12.sp)
+                                }
                             }
                         }
                     }

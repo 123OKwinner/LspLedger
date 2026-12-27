@@ -78,8 +78,14 @@ class BillIngestProvider : ContentProvider() {
             return result
         }
 
-        // Route through on-device Qwen2.5-0.5B SLM asynchronously when enabled and model is ready
-        if (prefs.isLocalSlmEnabled() && LocalSlmEngine.isModelAvailable(ctx)) {
+        // Priority pipeline:
+        // - Default (Custom Rule First): User/AI Custom Rules -> Local SLM -> Built-in Regex fallback
+        // - Optional (Local AI First):   Local SLM -> Custom/Built-in Regex fallback
+        val shouldUseLocalSlm = prefs.isLocalSlmEnabled() &&
+            LocalSlmEngine.isModelAvailable(ctx) &&
+            (prefs.isSlmPriorityFirst() || !match.isCustomRule)
+
+        if (shouldUseLocalSlm) {
             val categories = repo.queryCategoriesSync()
             val habitPrompt = prefs.aiConfig.value.customHabitPrompt
             slmExecutor.execute {

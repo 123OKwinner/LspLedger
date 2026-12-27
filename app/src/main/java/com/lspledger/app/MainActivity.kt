@@ -146,6 +146,7 @@ private fun LspLedgerRootScreen() {
     val silentAutoRecord by appPrefs.silentAutoRecord.collectAsState()
     val overlayOpaque by appPrefs.overlayOpaque.collectAsState()
     val localSlmEnabled by appPrefs.localSlmEnabled.collectAsState()
+    val slmPriorityFirst by appPrefs.slmPriorityFirst.collectAsState()
     val aiConfig by appPrefs.aiConfig.collectAsState()
     val webDavConfig by appPrefs.webDavConfig.collectAsState()
     val xposedStatus by LspLedgerApp.xposedStatus.collectAsState()
@@ -298,11 +299,13 @@ private fun LspLedgerRootScreen() {
                         ruleEngine = ruleEngine,
                         aiConfig = aiConfig,
                         localSlmEnabled = localSlmEnabled,
+                        slmPriorityFirst = slmPriorityFirst,
                         categories = categories,
                         customRules = customRules,
                         rawEvents = rawEvents,
                         correctionLogs = correctionLogs,
                         onToggleLocalSlm = { appPrefs.setLocalSlmEnabled(it) },
+                        onToggleSlmPriority = { appPrefs.setSlmPriorityFirst(it) },
                         onSaveAiConfig = { url, model, key, habit ->
                             appPrefs.saveAiConfig(url, model, key, habit)
                         },
@@ -602,11 +605,13 @@ private fun RulesAiPage(
     ruleEngine: LocalKotlinRuleEngine,
     aiConfig: AiConfig,
     localSlmEnabled: Boolean,
+    slmPriorityFirst: Boolean,
     categories: List<CategoryEntity>,
     customRules: List<CustomRuleEntity>,
     rawEvents: List<RawEventItem>,
     correctionLogs: List<CorrectionLogItem>,
     onToggleLocalSlm: (Boolean) -> Unit,
+    onToggleSlmPriority: (Boolean) -> Unit,
     onSaveAiConfig: (String, String, String, String) -> Unit,
     onAddRule: (CustomRuleEntity) -> Unit,
     onToggleRule: (Long, Boolean) -> Unit,
@@ -640,11 +645,13 @@ private fun RulesAiPage(
                     ruleEngine = ruleEngine,
                     aiConfig = aiConfig,
                     localSlmEnabled = localSlmEnabled,
+                    slmPriorityFirst = slmPriorityFirst,
                     categories = categories,
                     customRules = customRules,
                     rawEvents = rawEvents,
                     correctionLogs = correctionLogs,
                     onToggleLocalSlm = onToggleLocalSlm,
+                    onToggleSlmPriority = onToggleSlmPriority,
                     onSaveAiConfig = onSaveAiConfig,
                     onAddRule = onAddRule,
                     onToggleRule = onToggleRule,

@@ -9,7 +9,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -21,19 +20,15 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.lspledger.app.data.CategoryEntity
-import com.lspledger.app.data.formatCents
 import com.lspledger.app.engine.LocalSlmEngine
 import com.lspledger.app.engine.LocalSlmNative
-import com.lspledger.app.engine.LocalSlmResult
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -42,7 +37,6 @@ import top.yukonga.miuix.kmp.basic.Button
 import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.SmallTitle
 import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.basic.TextField
 import top.yukonga.miuix.kmp.extra.SuperSwitch
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import java.util.Locale
@@ -50,9 +44,9 @@ import java.util.Locale
 @Composable
 fun LocalSlmCard(
     localSlmEnabled: Boolean,
-    categories: List<CategoryEntity>,
-    customHabitPrompt: String,
-    onToggleLocalSlm: (Boolean) -> Unit
+    slmPriorityFirst: Boolean,
+    onToggleLocalSlm: (Boolean) -> Unit,
+    onToggleSlmPriority: (Boolean) -> Unit
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -64,10 +58,6 @@ fun LocalSlmCard(
     var downloading by remember { mutableStateOf(false) }
     var downloadProgress by remember { mutableFloatStateOf(0f) }
     var downloadText by remember { mutableStateOf("") }
-
-    var testing by remember { mutableStateOf(false) }
-    var testInput by remember { mutableStateOf("微信支付凭证 | 瑞幸咖啡(软件园店) 付款金额 ¥14.90") }
-    var lastTestResult by remember { mutableStateOf<LocalSlmResult?>(null) }
 
     fun refreshStatus() {
         modelAvailable = LocalSlmEngine.isModelAvailable(context)
@@ -110,8 +100,8 @@ fun LocalSlmCard(
         )
 
         SuperSwitch(
-            title = "启用本地 AI 自动识别 Hook 账单",
-            summary = "Hook 捕获后优先交由本地 Qwen2.5-0.5B 解析收支、金额与分类",
+            title = "启用本地 AI 识别 Hook 账单",
+            summary = "识别完成后直接弹出底部记账窗口；也可在下方原始事件中单独点「本地 AI 识别」",
             checked = localSlmEnabled && modelAvailable,
             onCheckedChange = { wantEnable ->
                 if (wantEnable && !modelAvailable) {
@@ -121,7 +111,7 @@ fun LocalSlmCard(
                     onToggleLocalSlm(wantEnable)
                     Toast.makeText(
                         context,
-                        if (wantEnable) "已启用本地 AI 识别" else "已切回本地规则引擎",
+                        if (wantEnable) "已启用本地 AI 识别" else "已切回纯规则引擎",
                         Toast.LENGTH_SHORT
                     ).show()
                 }
@@ -134,6 +124,31 @@ fun LocalSlmCard(
                 .padding(horizontal = 16.dp, vertical = 10.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
+            if (modelAvailable && localSlmEnabled) {
+                MiuixSegmentedSwitch(
+                    options = listOf("自定义规则优先（推荐）", "本地 AI 优先"),
+                    selectedIndex = if (slmPriorityFirst) 1 else 0,
+                    onSelect = { idx ->
+                        val slmFirst = idx == 1
+                        onToggleSlmPriority(slmFirst)
+                        Toast.makeText(
+                            context,
+                            if (slmFirst) "已切换：全部账单优先交由本地 AI 识别" else "已切换：自定义规则优先，未命中再走本地 AI",
+                            Toast.LENGTH_SHORT
+                        ).show()
+                    }
+                )
+                Text(
+                    text = if (slmPriorityFirst) {
+                        "当前优先级：本地 AI → 规则兜底金额（云端模型仅用于写规则）"
+                    } else {
+                        "当前优先级：自定义规则 → 本地 AI → 内置正则兜底（云端模型仅用于写规则）"
+                    },
+                    fontSize = 11.sp,
+                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary
+                )
+            }
+
             if (downloading) {
                 Text(
                     text = downloadText.ifBlank { "正在连接 ModelScope 镜像..." },
@@ -219,7 +234,7 @@ fun LocalSlmCard(
                             .weight(1f)
                             .clip(RoundedCornerShape(10.dp))
                             .background(MiuixTheme.colorScheme.surfaceVariant)
-                            .clickable(enabled = !testing) {
+                            .clickable {
                                 scope.launch {
                                     if (inMemory) {
                                         withContext(Dispatchers.IO) { LocalSlmEngine.unloadModel() }
@@ -240,7 +255,7 @@ fun LocalSlmCard(
                                 }
                             }
                             .padding(vertical = 10.dp),
-                        contentAlignment = androidx.compose.ui.Alignment.Center
+                        contentAlignment = Alignment.Center
                     ) {
                         Text(
                             text = if (inMemory) "释放内存" else "预热加载",
@@ -254,15 +269,14 @@ fun LocalSlmCard(
                             .weight(1f)
                             .clip(RoundedCornerShape(10.dp))
                             .background(LedgerColors.ExpenseRed.copy(alpha = 0.12f))
-                            .clickable(enabled = !testing) {
+                            .clickable {
                                 LocalSlmEngine.deleteModel(context)
                                 onToggleLocalSlm(false)
-                                lastTestResult = null
                                 refreshStatus()
                                 Toast.makeText(context, "已删除本地模型文件", Toast.LENGTH_SHORT).show()
                             }
                             .padding(vertical = 10.dp),
-                        contentAlignment = androidx.compose.ui.Alignment.Center
+                        contentAlignment = Alignment.Center
                     ) {
                         Text(
                             text = "删除模型",
@@ -270,84 +284,6 @@ fun LocalSlmCard(
                             fontWeight = FontWeight.Medium,
                             color = LedgerColors.ExpenseRed
                         )
-                    }
-                }
-
-                // Live local inference tester
-                TextField(
-                    value = testInput,
-                    onValueChange = { testInput = it },
-                    label = "输入任意支付/转账原文测试本地 AI",
-                    modifier = Modifier.fillMaxWidth()
-                )
-
-                Button(
-                    onClick = {
-                        if (testing) return@Button
-                        testing = true
-                        Toast.makeText(context, "本地模型推理中...", Toast.LENGTH_SHORT).show()
-                        scope.launch {
-                            val res = withContext(Dispatchers.IO) {
-                                LocalSlmEngine.parseBillSync(
-                                    context = context,
-                                    source = "SANDBOX",
-                                    rawText = testInput,
-                                    categories = categories,
-                                    customHabitPrompt = customHabitPrompt
-                                )
-                            }
-                            lastTestResult = res
-                            testing = false
-                            refreshStatus()
-                        }
-                    },
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Text(
-                        text = if (testing) "本地模型推理中..." else "本地 AI 实测识别",
-                        fontSize = 13.sp,
-                        fontWeight = FontWeight.SemiBold
-                    )
-                }
-
-                lastTestResult?.let { res ->
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(10.dp))
-                            .background(MiuixTheme.colorScheme.surfaceVariant)
-                            .padding(10.dp),
-                        verticalArrangement = Arrangement.spacedBy(4.dp)
-                    ) {
-                        if (res.ok) {
-                            val amtText = res.amountCents?.let { "¥${formatCents(it)}" } ?: "未识别金额"
-                            Text(
-                                text = "耗时 ${res.latencyMs}ms · ${if (res.isBill) "有效账单" else "非账单"} · ${res.recordType.label} · $amtText · 分类「${res.category}」",
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                color = if (res.isBill) LedgerColors.IncomeGreen else MiuixTheme.colorScheme.onSurfaceVariantSummary
-                            )
-                            if (res.note.isNotBlank()) {
-                                Text(
-                                    text = "提取摘要：${res.note}",
-                                    fontSize = 12.sp
-                                )
-                            }
-                        } else {
-                            Text(
-                                text = "识别失败 (${res.latencyMs}ms)：${res.error}",
-                                fontSize = 12.sp,
-                                color = LedgerColors.ExpenseRed
-                            )
-                        }
-                        if (res.rawOutput.isNotBlank()) {
-                            Text(
-                                text = res.rawOutput,
-                                fontSize = 11.sp,
-                                fontFamily = FontFamily.Monospace,
-                                color = MiuixTheme.colorScheme.onSurfaceVariantSummary
-                            )
-                        }
                     }
                 }
             }
