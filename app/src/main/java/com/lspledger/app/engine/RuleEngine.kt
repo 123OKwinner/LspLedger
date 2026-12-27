@@ -137,7 +137,7 @@ class LocalKotlinRuleEngine : RuleEngine {
     }
 
     private val jsonCentsRegex = Regex("\"(?:amount|recAmount|receiveAmount|total_fee)\"\\s*:\\s*(\\d{1,9})")
-    private val jsonYuanFeeRegex = Regex("\"fee\"\\s*:\\s*\"?(\\d{1,7}(?:\\.\\d{1,2})?)\"?")
+    private val jsonYuanFeeRegex = Regex("\"(?:fee|money)\"\\s*:\\s*\"?(\\d{1,7}(?:\\.\\d{1,2})?)\"?")
 
     private fun extractAmountCents(text: String): Long? {
         // 1. Raw JSON cents fields (e.g. WeChat LuckyMoney "amount":1 or "recAmount":1)

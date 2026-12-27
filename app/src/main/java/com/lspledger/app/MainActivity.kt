@@ -850,23 +850,44 @@ private fun SettingsPage(
                             ) {
                                 top.yukonga.miuix.kmp.basic.Button(
                                     onClick = {
+                                        val sampleAlipay = "[ALIPAY_SYNC]\n你有一笔支出 | ¥14.90 | 向瑞幸咖啡(软件园店)付款14.90元 | 方式:余额宝\n" +
+                                            "[{\"pl\":\"{\\\"homePageTitle\\\":\\\"你有一笔支出\\\",\\\"content\\\":\\\"向瑞幸咖啡(软件园店)付款14.90元\\\",\\\"money\\\":\\\"14.90\\\",\\\"extraInfo\\\":\\\"{\\\\\\\"assistMsg1\\\\\\\":\\\\\\\"余额宝\\\\\\\"}\\\"}\"}]"
+                                        val b = android.os.Bundle().apply {
+                                            putString(com.lspledger.app.ipc.BillIngestProvider.KEY_SOURCE, "ALIPAY_SYNC")
+                                            putString(com.lspledger.app.ipc.BillIngestProvider.KEY_RAW_TEXT, sampleAlipay)
+                                            putBoolean(com.lspledger.app.ipc.BillIngestProvider.KEY_BYPASS_DEDUP, true)
+                                        }
+                                        logCtx.contentResolver.call(
+                                            com.lspledger.app.ipc.BillIngestProvider.CONTENT_URI,
+                                            com.lspledger.app.ipc.BillIngestProvider.METHOD_INGEST_BILL,
+                                            null,
+                                            b
+                                        )
+                                        logText = com.lspledger.app.data.AppLogStore.readRecentLines(logCtx)
+                                    },
+                                    modifier = Modifier.weight(1.1f)
+                                ) {
+                                    Text(text = "模拟支付宝", fontSize = 12.sp)
+                                }
+                                top.yukonga.miuix.kmp.basic.Button(
+                                    onClick = {
                                         logText = com.lspledger.app.data.AppLogStore.readRecentLines(logCtx)
                                         val cm = logCtx.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
                                         cm.setPrimaryClip(android.content.ClipData.newPlainText("LspLedgerLog", logText))
                                         android.widget.Toast.makeText(logCtx, "日志已复制到剪贴板", android.widget.Toast.LENGTH_SHORT).show()
                                     },
-                                    modifier = Modifier.weight(1f)
+                                    modifier = Modifier.weight(0.9f)
                                 ) {
-                                    Text(text = "复制日志", fontSize = 13.sp)
+                                    Text(text = "复制日志", fontSize = 12.sp)
                                 }
                                 top.yukonga.miuix.kmp.basic.Button(
                                     onClick = {
                                         com.lspledger.app.data.AppLogStore.clear(logCtx)
                                         logText = "日志已清空"
                                     },
-                                    modifier = Modifier.weight(0.7f)
+                                    modifier = Modifier.weight(0.6f)
                                 ) {
-                                    Text(text = "清空", fontSize = 13.sp)
+                                    Text(text = "清空", fontSize = 12.sp)
                                 }
                             }
                         }

@@ -35,7 +35,10 @@ class AlipaySyncHookStrategy(
                 try {
                     val data = result as? String
                     if (!data.isNullOrBlank()) {
-                        dispatchToIngest("[ALIPAY_SYNC]\n${data.take(MAX_RAW_LEN)}")
+                        val formatted = formatAlipaySyncIfBill(data)
+                        if (formatted != null) {
+                            dispatchToIngest(formatted)
+                        }
                     }
                 } catch (t: Throwable) {
                     module.log(Log.WARN, TAG, "event=alipay_sync_inspect_error", t)
@@ -61,6 +64,44 @@ class AlipaySyncHookStrategy(
             } catch (t: Throwable) {
                 module.log(Log.WARN, TAG, "event=alipay_sync_dispatch_failed", t)
             }
+        }
+    }
+
+    /**
+     * Parses Alipay SyncMessage JSON (e.g. [{"pl":"{\"homePageTitle\":\"你有一笔支出\",\"content\":\"...\",\"money\":\"14.90\"}"}])
+     * into a clean summary + raw payload, filtering out non-bill sync noise (Ant Forest, ads, chat).
+     */
+    private fun formatAlipaySyncIfBill(raw: String): String? {
+        val hasBillHint = raw.contains("money") ||
+            raw.contains("付款") ||
+            raw.contains("支出") ||
+            raw.contains("收款") ||
+            raw.contains("到账") ||
+            raw.contains("消费") ||
+            raw.contains("扣款") ||
+            raw.contains("退款") ||
+            raw.contains("转账")
+        if (!hasBillHint) return null
+
+        val unescaped = raw.replace("\\\"", "\"")
+        val title = Regex("\"homePageTitle\"\\s*:\\s*\"([^\"]+)\"").find(unescaped)?.groupValues?.getOrNull(1).orEmpty()
+        val content = Regex("\"content\"\\s*:\\s*\"([^\"]+)\"").find(unescaped)?.groupValues?.getOrNull(1).orEmpty()
+        val money = Regex("\"money\"\\s*:\\s*\"?(\\d+(?:\\.\\d{1,2})?)\"?").find(unescaped)?.groupValues?.getOrNull(1).orEmpty()
+        val assist = Regex("\"assistMsg1\"\\s*:\\s*\"([^\"]+)\"").find(unescaped)?.groupValues?.getOrNull(1).orEmpty()
+
+        val summary = buildList {
+            if (title.isNotEmpty()) add(title)
+            if (money.isNotEmpty()) add("¥$money")
+            if (content.isNotEmpty()) add(content)
+            if (assist.isNotEmpty()) add("方式:$assist")
+        }.joinToString(" | ")
+
+        return buildString {
+            append("[ALIPAY_SYNC]\n")
+            if (summary.isNotEmpty()) {
+                append(summary).append("\n")
+            }
+            append(raw.take(MAX_RAW_LEN))
         }
     }
 
