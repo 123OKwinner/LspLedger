@@ -174,13 +174,23 @@ class LedgerRepository(context: Context) {
         return 1L
     }
 
-    fun isDuplicateRecentEventSync(source: String, amountCents: Long?, rawText: String, windowMs: Long = 60_000L): Boolean {
+    fun isDuplicateRecentEventSync(source: String, amountCents: Long?, rawText: String, windowMs: Long = 8_000L): Boolean {
         val db = dbHelper.readableDatabase
         val since = System.currentTimeMillis() - windowMs
-        val cursor = if (amountCents != null) {
+        // Only dedup against actually popped/recorded bills — NEVER let ignored/pending events
+        // (SLM_IGNORED / NO_AMOUNT) block a real accepted/completed transfer seconds later!
+        val cursor = if (amountCents != null && amountCents > 0L) {
+            val sourcePrefix = source.substringBefore('_')
             db.rawQuery(
-                "SELECT id FROM raw_events WHERE source = ? AND amount_cents = ? AND created_at >= ? LIMIT 1",
-                arrayOf(source, amountCents.toString(), since.toString())
+                """
+                SELECT id FROM raw_events
+                WHERE (source = ? OR source LIKE ?)
+                  AND amount_cents = ?
+                  AND status IN ('PENDING_OVERLAY', 'PENDING_OVERLAY_SLM', 'AUTO_NO_OVERLAY_PERM')
+                  AND created_at >= ?
+                LIMIT 1
+                """.trimIndent(),
+                arrayOf(source, "${sourcePrefix}_%", amountCents.toString(), since.toString())
             )
         } else {
             db.rawQuery(
