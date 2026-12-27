@@ -37,6 +37,24 @@ class BillIngestProvider : ContentProvider() {
 
     override fun call(method: String, arg: String?, extras: Bundle?): Bundle {
         val result = Bundle()
+        if (method == METHOD_BENCHMARK_AI) {
+            val uid = Binder.getCallingUid()
+            if (uid != 0 && uid != android.os.Process.SHELL_UID && uid != android.os.Process.myUid()) {
+                result.putBoolean(KEY_OK, false)
+                result.putString(KEY_STATUS, "UNAUTHORIZED_BENCHMARK")
+                return result
+            }
+            val benchCtx = context ?: return result.apply {
+                putBoolean(KEY_OK, false)
+                putString(KEY_STATUS, "NO_CONTEXT")
+            }
+            val report = com.lspledger.app.engine.AiBenchmarkRunner.runAllSync(benchCtx)
+            result.putBoolean(KEY_OK, true)
+            result.putString(KEY_STATUS, "BENCHMARK_DONE")
+            result.putInt("report_length", report.length)
+            return result
+        }
+
         if (method != METHOD_INGEST_BILL || extras == null) {
             result.putBoolean(KEY_OK, false)
             result.putString(KEY_STATUS, "INVALID_METHOD")
@@ -322,6 +340,7 @@ class BillIngestProvider : ContentProvider() {
         const val AUTHORITY = "com.lspledger.app.ingest"
         val CONTENT_URI: Uri = Uri.parse("content://$AUTHORITY")
         const val METHOD_INGEST_BILL = "ingest_bill"
+        const val METHOD_BENCHMARK_AI = "benchmark_ai"
         const val KEY_SOURCE = "source"
         const val KEY_RAW_TEXT = "raw_text"
         const val KEY_BYPASS_DEDUP = "bypass_dedup"

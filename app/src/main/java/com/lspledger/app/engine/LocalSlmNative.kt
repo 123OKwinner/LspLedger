@@ -27,4 +27,5 @@ object LocalSlmNative {
     external fun nativeIsLoaded(): Boolean
     external fun nativeInfer(prompt: String, maxTokens: Int): String
     external fun nativeInferWithPrefix(prefix: String, suffix: String, maxTokens: Int): String
+    external fun nativeInferWithPrefixCache(prefix: String, suffix: String, cachePath: String, maxTokens: Int): String
 }

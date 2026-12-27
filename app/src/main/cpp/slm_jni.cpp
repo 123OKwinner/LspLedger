@@ -149,7 +149,7 @@ Java_com_lspledger_app_engine_LocalSlmNative_nativeLoadModel(
     cparams.n_batch = 512;
     cparams.n_ubatch = 256;
     cparams.n_threads = std::max(1, static_cast<int>(nThreads));
-    cparams.n_threads_batch = std::max(1, static_cast<int>(nThreads));
+    cparams.n_threads_batch = std::max(1, static_cast<int>(nThreads) + 1);
 
     g_ctx = llama_init_from_model(g_model, cparams);
     if (!g_ctx) {
@@ -186,11 +186,12 @@ Java_com_lspledger_app_engine_LocalSlmNative_nativeIsLoaded(
 
 extern "C"
 JNIEXPORT jstring JNICALL
-Java_com_lspledger_app_engine_LocalSlmNative_nativeInferWithPrefix(
+Java_com_lspledger_app_engine_LocalSlmNative_nativeInferWithPrefixCache(
     JNIEnv* env,
     jobject /*thiz*/,
     jstring jPrefix,
     jstring jSuffix,
+    jstring jCachePath,
     jint maxTokens
 ) {
     std::lock_guard<std::mutex> lock(g_mutex);
@@ -200,15 +201,19 @@ Java_com_lspledger_app_engine_LocalSlmNative_nativeInferWithPrefix(
 
     const char* prefixChars = env->GetStringUTFChars(jPrefix, nullptr);
     const char* suffixChars = env->GetStringUTFChars(jSuffix, nullptr);
+    const char* cacheChars = jCachePath ? env->GetStringUTFChars(jCachePath, nullptr) : nullptr;
     if (!prefixChars || !suffixChars) {
         if (prefixChars) env->ReleaseStringUTFChars(jPrefix, prefixChars);
         if (suffixChars) env->ReleaseStringUTFChars(jSuffix, suffixChars);
+        if (cacheChars) env->ReleaseStringUTFChars(jCachePath, cacheChars);
         return env->NewStringUTF("");
     }
     std::string prefix(prefixChars);
     std::string suffix(suffixChars);
+    std::string cachePath(cacheChars ? cacheChars : "");
     env->ReleaseStringUTFChars(jPrefix, prefixChars);
     env->ReleaseStringUTFChars(jSuffix, suffixChars);
+    if (cacheChars) env->ReleaseStringUTFChars(jCachePath, cacheChars);
 
     const llama_vocab* vocab = llama_model_get_vocab(g_model);
     if (!vocab) return env->NewStringUTF("");
@@ -217,7 +222,7 @@ Java_com_lspledger_app_engine_LocalSlmNative_nativeInferWithPrefix(
     const int32_t n_ctx = static_cast<int32_t>(llama_n_ctx(g_ctx));
     const int32_t n_gen_max = std::max(8, std::min(64, static_cast<int>(maxTokens)));
 
-    // 1. Reuse KV cache for static system prompt + few-shot prefix (cuts prefill latency by ~10x)
+    // 1. Reuse in-memory KV cache OR load persisted disk KV snapshot (cuts cold-start prefill by ~100%)
     if (prefix != g_cached_prefix_text || g_cached_prefix_tokens <= 0) {
         llama_memory_clear(mem, false);
         g_cached_prefix_text.clear();
@@ -228,13 +233,52 @@ Java_com_lspledger_app_engine_LocalSlmNative_nativeInferWithPrefix(
         if (static_cast<int32_t>(prefix_tokens.size()) > max_prefix && max_prefix > 64) {
             prefix_tokens.resize(static_cast<size_t>(max_prefix));
         }
-        if (prefix_tokens.empty() || !decode_tokens(g_ctx, prefix_tokens)) {
-            LOGE("Prefix KV prefill failed");
+        if (prefix_tokens.empty()) {
             return env->NewStringUTF("");
         }
+
+        bool restored_from_disk = false;
+        if (!cachePath.empty()) {
+            std::vector<llama_token> disk_tokens(prefix_tokens.size() + 16);
+            size_t n_loaded = 0;
+            size_t bytes_read = llama_state_seq_load_file(
+                g_ctx,
+                cachePath.c_str(),
+                0,
+                disk_tokens.data(),
+                disk_tokens.size(),
+                &n_loaded
+            );
+            if (bytes_read > 0 && n_loaded == prefix_tokens.size() &&
+                std::equal(prefix_tokens.begin(), prefix_tokens.end(), disk_tokens.begin())) {
+                restored_from_disk = true;
+                LOGI("KV prefix restored from disk snapshot: %zu tokens (%zu bytes)", n_loaded, bytes_read);
+            } else {
+                llama_memory_clear(mem, false);
+            }
+        }
+
+        if (!restored_from_disk) {
+            if (!decode_tokens(g_ctx, prefix_tokens)) {
+                LOGE("Prefix KV prefill failed");
+                return env->NewStringUTF("");
+            }
+            if (!cachePath.empty()) {
+                size_t saved = llama_state_seq_save_file(
+                    g_ctx,
+                    cachePath.c_str(),
+                    0,
+                    prefix_tokens.data(),
+                    prefix_tokens.size()
+                );
+                if (saved > 0) {
+                    LOGI("KV prefix snapshot saved to disk: %zu tokens (%zu bytes)", prefix_tokens.size(), saved);
+                }
+            }
+        }
+
         g_cached_prefix_text = prefix;
         g_cached_prefix_tokens = static_cast<int32_t>(prefix_tokens.size());
-        LOGI("KV prefix cached: %d tokens", g_cached_prefix_tokens);
     } else {
         // Drop only the previous bill's suffix + generated tokens
         llama_memory_seq_rm(mem, 0, g_cached_prefix_tokens, -1);
@@ -293,6 +337,23 @@ Java_com_lspledger_app_engine_LocalSlmNative_nativeInferWithPrefix(
     llama_sampler_free(smpl);
     std::string clean = sanitize_utf8(output);
     return env->NewStringUTF(clean.c_str());
+}
+
+extern "C"
+JNIEXPORT jstring JNICALL
+Java_com_lspledger_app_engine_LocalSlmNative_nativeInferWithPrefix(
+    JNIEnv* env,
+    jobject thiz,
+    jstring jPrefix,
+    jstring jSuffix,
+    jint maxTokens
+) {
+    jstring empty = env->NewStringUTF("");
+    jstring res = Java_com_lspledger_app_engine_LocalSlmNative_nativeInferWithPrefixCache(
+        env, thiz, jPrefix, jSuffix, empty, maxTokens
+    );
+    env->DeleteLocalRef(empty);
+    return res;
 }
 
 extern "C"

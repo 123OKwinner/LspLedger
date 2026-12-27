@@ -104,11 +104,22 @@ object BgeOnnxEncoder {
             if (ortSession != null && tokenizer != null) return true
             return try {
                 val env = ortEnv ?: OrtEnvironment.getEnvironment().also { ortEnv = it }
+                val optModelFile = File(getBgeDir(context), "bge-base-zh-v1.5-int8.ort.onnx")
                 val opts = OrtSession.SessionOptions().apply {
-                    setIntraOpNumThreads(Runtime.getRuntime().availableProcessors().coerceIn(2, 4))
-                    setOptimizationLevel(OrtSession.SessionOptions.OptLevel.ALL_OPT)
+                    setIntraOpNumThreads(Runtime.getRuntime().availableProcessors().coerceIn(2, 5))
+                    if (optModelFile.exists() && optModelFile.length() > MIN_VALID_ONNX_BYTES) {
+                        setOptimizationLevel(OrtSession.SessionOptions.OptLevel.NO_OPT)
+                    } else {
+                        setOptimizationLevel(OrtSession.SessionOptions.OptLevel.ALL_OPT)
+                        setOptimizedModelFilePath(optModelFile.absolutePath)
+                    }
                 }
-                val session = env.createSession(getModelFile(context).absolutePath, opts)
+                val loadPath = if (optModelFile.exists() && optModelFile.length() > MIN_VALID_ONNX_BYTES) {
+                    optModelFile.absolutePath
+                } else {
+                    getModelFile(context).absolutePath
+                }
+                val session = env.createSession(loadPath, opts)
                 val tok = ChineseWordPieceTokenizer(getVocabFile(context))
                 ortSession = session
                 tokenizer = tok

@@ -29,25 +29,61 @@ object BgeOnlineClassifier {
     private val zeroShotCache = ConcurrentHashMap<String, FloatArray>()
 
     private val categoryDescriptions: Map<String, String> = mapOf(
-        "餐饮" to "食品餐饮 餐厅 外卖 米线 面馆 火锅 奶茶 咖啡 早餐 午餐 晚餐 便利店 零食",
-        "交通" to "出行交通 打车 高德 滴滴 公交 地铁 火车 机票 航旅纵横 加油 停车 快递 顺丰",
-        "购物" to "购物消费 淘宝 京东 拼多多 超市 百货 服饰 数码 话费充值 移动 联通 电信",
-        "娱乐" to "休闲娱乐 游戏 电影 影音 会员 抖音 哔哩哔哩 健身 理发 造型 服务器 人工智能",
-        "房租" to "房租 租金 房东 物业费 水费 供水 电费 供电 燃气 宽带 生活缴费 住房",
-        "居住" to "居住 房租 房东 物业 水电燃气 宽带 家具 家电",
-        "生活缴费" to "生活缴费 水费 电费 燃气费 物业费 宽带 话费 供暖",
-        "医疗" to "医疗 健康 医院 诊所 药房 药店 体检 挂号 口腔",
+        "餐饮" to "食品餐饮 餐厅 外卖 瑞幸咖啡 星巴克 麦当劳 肯德基 奶茶 咖啡 早餐 午餐 晚餐 便利店 零食 美团外卖 饿了么 火锅 面馆",
+        "交通" to "出行交通 打车 滴滴出行 高德打车 快车 车费 公交 地铁 火车 机票 加油 停车 顺丰 快递",
+        "购物" to "购物消费 淘宝 京东 天猫 拼多多 自营旗舰店 购买 超市 百货 服饰 数码 蓝牙耳机 日用品",
+        "娱乐" to "休闲娱乐 猫眼电影 淘票票 电影票 购票 游戏 影音 会员 抖音 哔哩哔哩 健身 KTV",
+        "房租" to "房租 租金 房东 租房 押金",
+        "居住" to "居住 物业费 水费 供水 电费 国家电网 供电 燃气 宽带 生活缴费 家具 家电",
+        "生活缴费" to "生活缴费 水费 电费 国家电网 燃气费 物业费 宽带 话费 供暖",
+        "医疗" to "医疗 健康 医院 诊所 老百姓大药房 药房 药店 买药 体检 挂号 口腔",
         "学习" to "学习 教育 书籍 课程 培训 考试 文具 会员",
-        "红包" to "微信红包 红包 恭喜发财 大吉大利 群红包",
-        "转账" to "微信转账 支付宝转账 个人转账 好友转账 收款",
+        "红包" to "微信红包 收到红包 红包 恭喜发财 大吉大利 群红包",
+        "转账" to "微信转账 支付宝转账 个人转账 好友转账 转账收款",
         "工资" to "工资 薪资 薪酬 代发工资 发薪 绩效",
         "奖金" to "奖金 年终奖 绩效奖 补贴 津贴",
-        "退款" to "退款 退货 售后 原路退回 撤销",
-        "理财" to "理财 基金 股票 余额宝 零钱通 收益 分红 利息",
-        "理财收益" to "理财收益 基金 余额宝 零钱通 分红 利息",
-        "其他支出" to "其他支出 日常杂项 零星消费",
-        "其他收入" to "其他收入 零星收入 杂项收款"
+        "退款" to "退款 退货 售后 淘宝退款 原路退回 撤销",
+        "理财" to "理财 基金 股票 收益 分红 利息",
+        "理财收益" to "理财收益 基金 分红 利息",
+        "其他支出" to "其他支出 微信转账转出 个人转账 日常杂项",
+        "其他收入" to "其他收入 微信转账已收款 淘宝商品退款 零星收入"
     )
+
+    private val boilerplateRegex = Regex(
+        "\\[WCDB[^\\]]*\\]|微信支付凭证|微信支付|支付宝付款成功|支付宝退款到账|支付宝|付款金额|支付方式|付款方式|收款方[:：]?|商户[:：]?|对方[:：]?|零钱|花呗|余额宝|付款成功|支付成功|扣款|已付款|已退回|已存入|¥[0-9.,]+|￥[0-9.,]+|[0-9.,]+元"
+    )
+
+    internal fun extractSemanticCore(rawText: String): String {
+        val cleaned = LocalSlmEngine.preprocessRawForSlm(rawText)
+        val stripped = boilerplateRegex.replace(cleaned, " ")
+            .replace("|", " ")
+            .replace(Regex("\\s+"), " ")
+            .trim()
+        return if (stripped.length >= 2) stripped else cleaned
+    }
+
+    /**
+     * Persist zero-shot category embeddings on disk so cold start runs ONLY 1 ONNX pass
+     * instead of 15+ passes.
+     */
+    private fun getOrComputeZeroShotVec(context: Context, categoryName: String): FloatArray? {
+        zeroShotCache[categoryName]?.let { return it }
+        val desc = categoryDescriptions[categoryName] ?: categoryName
+        val cacheDir = java.io.File(BgeOnnxEncoder.getBgeDir(context), "zs_cache").apply { if (!exists()) mkdirs() }
+        val keyHash = "${categoryName}_${desc.hashCode()}".hashCode().toUInt().toString(16)
+        val cacheFile = java.io.File(cacheDir, "$keyHash.vec")
+        if (cacheFile.exists() && cacheFile.length() == (BgeOnnxEncoder.EMBEDDING_DIM * 4).toLong()) {
+            val loaded = bytesToFloats(cacheFile.readBytes())
+            if (loaded.size == BgeOnnxEncoder.EMBEDDING_DIM) {
+                zeroShotCache[categoryName] = loaded
+                return loaded
+            }
+        }
+        val vec = BgeOnnxEncoder.encodeSync(context, desc) ?: return null
+        zeroShotCache[categoryName] = vec
+        runCatching { cacheFile.writeBytes(floatsToBytes(vec)) }
+        return vec
+    }
 
     private val incomeCues = listOf("已收款", "收到转账", "收款", "到账", "退款", "退回", "工资", "奖金", "收益", "收到红包", "领取了", "入账")
     private val expenseCues = listOf("付款", "支付", "消费", "扣款", "扣费", "实付", "发出", "转出", "闪购", "点餐", "打车", "充值", "缴费", "刷卡")
@@ -105,11 +141,13 @@ object BgeOnlineClassifier {
             )
         }
 
+        val definiteDir = LocalSlmEngine.detectDefiniteDirection(rawText)
         val incHits = incomeCues.count { cleanText.contains(it) }
         val expHits = expenseCues.count { cleanText.contains(it) }
-        val predictedType = if (!isOutgoing && incHits > expHits) RecordType.INCOME else RecordType.EXPENSE
+        val predictedType = definiteDir ?: if (!isOutgoing && incHits > expHits) RecordType.INCOME else RecordType.EXPENSE
 
-        val queryVec = BgeOnnxEncoder.encodeSync(context, cleanText)
+        val semanticQuery = extractSemanticCore(rawText)
+        val queryVec = BgeOnnxEncoder.encodeSync(context, semanticQuery)
             ?: return LocalSemanticClassifier.parseBillSync(context, source, rawText, categories)
 
         val candidates = categories.filter { it.type == predictedType }
@@ -141,8 +179,8 @@ object BgeOnlineClassifier {
             val finalScore = if (learned != null && learned.sampleCount > 0) {
                 val protoUnit = learned.sumVector.copyOf().also { BgeOnnxEncoder.l2Normalize(it) }
                 val learnedSim = dot(queryVec, protoUnit)
-                // Smooth confidence blend: 1 sample -> 33% personal, 5 samples -> 62%, 20 samples -> 85%
-                val alpha = (learned.sampleCount.toFloat() / (learned.sampleCount + 3f)).coerceIn(0.25f, 0.85f)
+                // Cap personal history weight at 0.35 so noisy historical boilerplate never hijacks clean semantics
+                val alpha = (learned.sampleCount.toFloat() / (learned.sampleCount + 8f)).coerceIn(0.10f, 0.35f)
                 alpha * learnedSim + (1f - alpha) * zsSim
             } else {
                 zsSim
@@ -298,12 +336,8 @@ object BgeOnlineClassifier {
         }
     }
 
-    private fun getOrComputeZeroShotVec(context: Context, categoryName: String): FloatArray? {
-        zeroShotCache[categoryName]?.let { return it }
-        val desc = categoryDescriptions[categoryName] ?: categoryName
-        val vec = BgeOnnxEncoder.encodeSync(context, desc) ?: return null
-        zeroShotCache[categoryName] = vec
-        return vec
+    fun clearZeroShotMemoryCache() {
+        zeroShotCache.clear()
     }
 
     private fun loadPrototypesSync(context: Context, type: RecordType): Map<String, LearnedPrototype> {

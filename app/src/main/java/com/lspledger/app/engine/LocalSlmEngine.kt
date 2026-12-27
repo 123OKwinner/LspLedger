@@ -36,7 +36,8 @@ enum class SlmVariant(
     val approxSizeLabel: String,
     val approxBytes: Long,
     val primaryUrl: String,
-    val backupUrl: String
+    val backupUrl: String,
+    val disableThinking: Boolean = false
 ) {
     QWEN_0_5B(
         filename = "qwen2.5-0.5b-instruct-q4_0.gguf",
@@ -53,6 +54,24 @@ enum class SlmVariant(
         approxBytes = 935L * 1024L * 1024L,
         primaryUrl = "https://modelscope.cn/models/Qwen/Qwen2.5-1.5B-Instruct-GGUF/resolve/master/qwen2.5-1.5b-instruct-q4_0.gguf",
         backupUrl = "https://hf-mirror.com/Qwen/Qwen2.5-1.5B-Instruct-GGUF/resolve/main/qwen2.5-1.5b-instruct-q4_0.gguf"
+    ),
+    QWEN3_0_6B(
+        filename = "qwen3-0.6b-q4_0.gguf",
+        displayName = "Qwen3-0.6B (Q4_0 新架构)",
+        approxSizeLabel = "~365MB",
+        approxBytes = 382L * 1024L * 1024L,
+        primaryUrl = "https://modelscope.cn/models/unsloth/Qwen3-0.6B-GGUF/resolve/master/Qwen3-0.6B-Q4_0.gguf",
+        backupUrl = "https://hf-mirror.com/unsloth/Qwen3-0.6B-GGUF/resolve/main/Qwen3-0.6B-Q4_0.gguf",
+        disableThinking = true
+    ),
+    QWEN3_5_0_8B(
+        filename = "qwen3.5-0.8b-q4_0.gguf",
+        displayName = "Qwen3.5-0.8B (Q4_0 最新一代)",
+        approxSizeLabel = "~495MB",
+        approxBytes = 510L * 1024L * 1024L,
+        primaryUrl = "https://modelscope.cn/models/unsloth/Qwen3.5-0.8B-GGUF/resolve/master/Qwen3.5-0.8B-Q4_0.gguf",
+        backupUrl = "https://hf-mirror.com/unsloth/Qwen3.5-0.8B-GGUF/resolve/main/Qwen3.5-0.8B-Q4_0.gguf",
+        disableThinking = true
     )
 }
 
@@ -340,31 +359,37 @@ object LocalSlmEngine {
 
         val transferIncomeCat = incomeNames.firstOrNull { it == "转账" || it == "红包" } ?: incomeNames.first()
         val foodExpenseCat = expenseNames.firstOrNull { it == "餐饮" } ?: expenseNames.first()
+        val thinkSkip = if (variant.disableThinking) "<think>\n\n</think>\n" else ""
 
-        // Static prefix (cached in llama.cpp KV cache across calls -> 10x faster prefill!)
+        // Static prefix (persisted as disk KV snapshot -> skips 100% system-prompt prefill on cold start!)
         val prefix = buildString {
             append("<|im_start|>system\n")
             append("记账提取器。只输出一行：类型|金额|分类|商户\n")
             append("类型：支出、收入、非账单\n")
             append("支出分类：").append(expenseNames.joinToString("/")).append("\n")
             append("收入分类：").append(incomeNames.joinToString("/")).append("\n")
-            append("规则：付款/消费/扣款/发红包/转出=支出；收款/到账/收红包/退款=收入；仅待你收款提示=非账单。金额取原文数字。")
+            append("规则：尽量选具体分类(餐饮/交通/购物/娱乐/医疗/居住等)，少选其他。金额取原文数字。")
             append(habitLine)
             append("<|im_end|>\n")
             append("<|im_start|>user\n[收入] 微信转账已收款 | ¥50.00 | 对方:张三<|im_end|>\n")
-            append("<|im_start|>assistant\n收入|50.00|").append(transferIncomeCat).append("|张三转账<|im_end|>\n")
+            append("<|im_start|>assistant\n").append(thinkSkip).append("收入|50.00|").append(transferIncomeCat).append("|张三转账<|im_end|>\n")
             append("<|im_start|>user\n[支出] 微信支付 | 瑞幸咖啡 付款14.90元<|im_end|>\n")
-            append("<|im_start|>assistant\n支出|14.90|").append(foodExpenseCat).append("|瑞幸咖啡<|im_end|>\n")
+            append("<|im_start|>assistant\n").append(thinkSkip).append("支出|14.90|").append(foodExpenseCat).append("|瑞幸咖啡<|im_end|>\n")
         }
 
         // Dynamic per-bill suffix (~20-40 tokens only!)
-        val suffix = "<|im_start|>user\n$dirHint$cleanRaw<|im_end|>\n<|im_start|>assistant\n"
+        val suffix = "<|im_start|>user\n$dirHint$cleanRaw<|im_end|>\n<|im_start|>assistant\n$thinkSkip"
+
+        // Disk-persisted KV cache snapshot path keyed by (variant + prefix hash)
+        val kvDir = File(getModelsDir(context), "kvcache").apply { if (!exists()) mkdirs() }
+        val kvKey = "${variant.name}_${prefix.hashCode().toUInt().toString(16)}"
+        val kvCachePath = File(kvDir, "$kvKey.kvcache").absolutePath
 
         // Boost thread priority briefly so Snapdragon 8 Gen 2 schedules inference on big cores
         val prevPriority = android.os.Process.getThreadPriority(android.os.Process.myTid())
         val rawGen = try {
             android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_URGENT_DISPLAY)
-            LocalSlmNative.nativeInferWithPrefix(prefix, suffix, 28)
+            LocalSlmNative.nativeInferWithPrefixCache(prefix, suffix, kvCachePath, 28)
         } finally {
             runCatching { android.os.Process.setThreadPriority(prevPriority) }
         }
