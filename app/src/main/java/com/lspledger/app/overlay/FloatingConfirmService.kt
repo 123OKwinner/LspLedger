@@ -32,6 +32,7 @@ import com.lspledger.app.data.CategoryEntity
 import com.lspledger.app.data.LedgerRepository
 import com.lspledger.app.data.RecordType
 import com.lspledger.app.data.formatCents
+import com.lspledger.app.engine.BgeOnlineClassifier
 import com.lspledger.app.engine.LocalSlmEngine
 import java.util.concurrent.Executors
 import kotlin.math.roundToLong
@@ -480,6 +481,14 @@ class FloatingConfirmService : Service() {
                         newCategory = chosenName
                     )
                 }
+                // Online self-training: immediately update local BGE classification head in background
+                BgeOnlineClassifier.learnAsync(
+                    context = this@FloatingConfirmService,
+                    rawText = rawText,
+                    targetCategory = chosenName,
+                    recordType = currentType,
+                    previousWrongCategory = if (chosenName != suggestedCategory) suggestedCategory else null
+                )
                 val prefix = if (currentType == RecordType.EXPENSE) "-" else "+"
                 Toast.makeText(
                     this@FloatingConfirmService,

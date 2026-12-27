@@ -342,7 +342,7 @@ object LocalSlmEngine {
         val backend = com.lspledger.app.data.AppPreferences(context).getLocalAiBackend()
         return when (backend) {
             com.lspledger.app.data.LocalAiBackend.PLAN_B_SEMANTIC -> {
-                LocalSemanticClassifier.parseBillSync(context, source, rawText, categories)
+                BgeOnlineClassifier.classifySync(context, source, rawText, categories)
             }
             com.lspledger.app.data.LocalAiBackend.PLAN_C_SLM -> {
                 parseBillSync(context, source, rawText, categories, customHabitPrompt)

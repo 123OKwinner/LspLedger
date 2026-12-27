@@ -1,0 +1,375 @@
+package com.lspledger.app.engine
+
+import android.content.ContentValues
+import android.content.Context
+import android.util.Log
+import com.lspledger.app.data.CategoryEntity
+import com.lspledger.app.data.LedgerDatabaseHelper
+import com.lspledger.app.data.LedgerRepository
+import com.lspledger.app.data.RecordType
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
+import java.util.concurrent.ConcurrentHashMap
+
+/**
+ * On-device self-training classification head on top of frozen `bge-base-zh-v1.5` (768-dim).
+ * - Zero-shot Chinese semantic prototypes for cold start (works on unseen merchants & new custom categories)
+ * - Online incremental prototype + discriminative margin updates persisted in SQLite (`bge_prototypes`)
+ * - Automatically learns whenever the user confirms a popup, corrects a category, or runs batch training on history
+ */
+object BgeOnlineClassifier {
+    private const val TAG = "LspLedgerBGE"
+    private val bgScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
+    // In-memory cache of zero-shot BGE embeddings for category descriptions
+    private val zeroShotCache = ConcurrentHashMap<String, FloatArray>()
+
+    private val categoryDescriptions: Map<String, String> = mapOf(
+        "餐饮" to "食品餐饮 餐厅 外卖 米线 面馆 火锅 奶茶 咖啡 早餐 午餐 晚餐 便利店 零食",
+        "交通" to "出行交通 打车 高德 滴滴 公交 地铁 火车 机票 航旅纵横 加油 停车 快递 顺丰",
+        "购物" to "购物消费 淘宝 京东 拼多多 超市 百货 服饰 数码 话费充值 移动 联通 电信",
+        "娱乐" to "休闲娱乐 游戏 电影 影音 会员 抖音 哔哩哔哩 健身 理发 造型 服务器 人工智能",
+        "房租" to "房租 租金 房东 物业费 水费 供水 电费 供电 燃气 宽带 生活缴费 住房",
+        "居住" to "居住 房租 房东 物业 水电燃气 宽带 家具 家电",
+        "生活缴费" to "生活缴费 水费 电费 燃气费 物业费 宽带 话费 供暖",
+        "医疗" to "医疗 健康 医院 诊所 药房 药店 体检 挂号 口腔",
+        "学习" to "学习 教育 书籍 课程 培训 考试 文具 会员",
+        "红包" to "微信红包 红包 恭喜发财 大吉大利 群红包",
+        "转账" to "微信转账 支付宝转账 个人转账 好友转账 收款",
+        "工资" to "工资 薪资 薪酬 代发工资 发薪 绩效",
+        "奖金" to "奖金 年终奖 绩效奖 补贴 津贴",
+        "退款" to "退款 退货 售后 原路退回 撤销",
+        "理财" to "理财 基金 股票 余额宝 零钱通 收益 分红 利息",
+        "理财收益" to "理财收益 基金 余额宝 零钱通 分红 利息",
+        "其他支出" to "其他支出 日常杂项 零星消费",
+        "其他收入" to "其他收入 零星收入 杂项收款"
+    )
+
+    private val incomeCues = listOf("已收款", "收到转账", "收款", "到账", "退款", "退回", "工资", "奖金", "收益", "收到红包", "领取了", "入账")
+    private val expenseCues = listOf("付款", "支付", "消费", "扣款", "扣费", "实付", "发出", "转出", "闪购", "点餐", "打车", "充值", "缴费", "刷卡")
+
+    private data class LearnedPrototype(
+        val sampleCount: Int,
+        val sumVector: FloatArray
+    )
+
+    /**
+     * Classify a bill using bge-base-zh-v1.5 + SQLite self-trained prototypes.
+     * Falls back transparently to LocalSemanticClassifier if BGE ONNX hasn't been downloaded yet.
+     */
+    fun classifySync(
+        context: Context,
+        source: String,
+        rawText: String,
+        categories: List<CategoryEntity>
+    ): LocalSlmResult {
+        if (!BgeOnnxEncoder.isModelAvailable(context)) {
+            return LocalSemanticClassifier.parseBillSync(context, source, rawText, categories)
+        }
+
+        val startMs = System.currentTimeMillis()
+        val cleanText = LocalSlmEngine.preprocessRawForSlm(rawText)
+        val ruleEngine = LocalKotlinRuleEngine()
+        val ruleEval = ruleEngine.evaluateRawBill(source, rawText, emptyList())
+        val amountCents = ruleEval.amountCents
+
+        if (cleanText.contains("请收款") || cleanText.contains("待收款")) {
+            return LocalSlmResult(
+                ok = true,
+                isBill = false,
+                recordType = RecordType.EXPENSE,
+                amountCents = amountCents,
+                category = "其他支出",
+                note = cleanText.take(16),
+                latencyMs = System.currentTimeMillis() - startMs,
+                rawOutput = "BGE: non-bill prompt"
+            )
+        }
+
+        val incHits = incomeCues.count { cleanText.contains(it) }
+        val expHits = expenseCues.count { cleanText.contains(it) }
+        val predictedType = if (incHits > expHits) RecordType.INCOME else RecordType.EXPENSE
+
+        val queryVec = BgeOnnxEncoder.encodeSync(context, cleanText)
+            ?: return LocalSemanticClassifier.parseBillSync(context, source, rawText, categories)
+
+        val candidates = categories.filter { it.type == predictedType }
+        if (candidates.isEmpty()) {
+            val fb = if (predictedType == RecordType.EXPENSE) "其他支出" else "其他收入"
+            return LocalSlmResult(
+                ok = true,
+                isBill = true,
+                recordType = predictedType,
+                amountCents = amountCents,
+                category = fb,
+                note = ruleEval.merchant.ifBlank { cleanText.take(16) },
+                latencyMs = System.currentTimeMillis() - startMs,
+                rawOutput = "BGE: no candidates"
+            )
+        }
+
+        val learnedMap = loadPrototypesSync(context, predictedType)
+
+        var bestCat = candidates.first().name
+        var bestScore = Float.NEGATIVE_INFINITY
+        var bestSource = "zero-shot"
+
+        for (cat in candidates) {
+            val zeroShotVec = getOrComputeZeroShotVec(context, cat.name)
+            val zsSim = if (zeroShotVec != null) dot(queryVec, zeroShotVec) else 0f
+
+            val learned = learnedMap[cat.name]
+            val finalScore = if (learned != null && learned.sampleCount > 0) {
+                val protoUnit = learned.sumVector.copyOf().also { BgeOnnxEncoder.l2Normalize(it) }
+                val learnedSim = dot(queryVec, protoUnit)
+                // Smooth confidence blend: 1 sample -> 33% personal, 5 samples -> 62%, 20 samples -> 85%
+                val alpha = (learned.sampleCount.toFloat() / (learned.sampleCount + 3f)).coerceIn(0.25f, 0.85f)
+                alpha * learnedSim + (1f - alpha) * zsSim
+            } else {
+                zsSim
+            }
+
+            if (finalScore > bestScore) {
+                bestScore = finalScore
+                bestCat = cat.name
+                bestSource = if (learned != null && learned.sampleCount > 0) {
+                    "自学习(${learned.sampleCount}条)+语义"
+                } else {
+                    "零样本语义"
+                }
+            }
+        }
+
+        val latencyMs = System.currentTimeMillis() - startMs
+        return LocalSlmResult(
+            ok = true,
+            isBill = true,
+            recordType = predictedType,
+            amountCents = amountCents,
+            category = bestCat,
+            note = ruleEval.merchant.ifBlank { cleanText.take(16) },
+            latencyMs = latencyMs,
+            rawOutput = "BGE-v1.5 [$bestSource] -> $bestCat (sim=${"%.3f".format(bestScore)})"
+        )
+    }
+
+    /**
+     * Online self-training: updates the local SQLite classification head immediately in background
+     * whenever the user confirms a bill or corrects a category.
+     */
+    fun learnAsync(
+        context: Context,
+        rawText: String,
+        targetCategory: String,
+        recordType: RecordType,
+        previousWrongCategory: String? = null
+    ) {
+        val appCtx = context.applicationContext
+        if (!BgeOnnxEncoder.isModelAvailable(appCtx)) return
+        if (rawText.isBlank() || targetCategory.isBlank()) return
+
+        bgScope.launch {
+            runCatching {
+                learnSampleSync(appCtx, rawText, targetCategory, recordType, previousWrongCategory)
+            }.onFailure {
+                Log.w(TAG, "Online self-train failed: ${it.message}")
+            }
+        }
+    }
+
+    fun learnSampleSync(
+        context: Context,
+        rawText: String,
+        targetCategory: String,
+        recordType: RecordType,
+        previousWrongCategory: String? = null
+    ): Boolean {
+        val cleanText = LocalSlmEngine.preprocessRawForSlm(rawText)
+        if (cleanText.length < 2) return false
+        val vec = BgeOnnxEncoder.encodeSync(context, cleanText) ?: return false
+
+        val helper = LedgerDatabaseHelper(context)
+        val db = helper.writableDatabase
+
+        // 1. Positive update on target category
+        val existing = loadSinglePrototype(db, targetCategory, recordType)
+        val updatedVec = existing?.sumVector?.copyOf() ?: FloatArray(vec.size)
+        val weight = if (previousWrongCategory != null && previousWrongCategory != targetCategory) 1.5f else 1.0f
+        for (i in vec.indices) {
+            updatedVec[i] += weight * vec[i]
+        }
+        val newCount = (existing?.sampleCount ?: 0) + 1
+        savePrototype(db, targetCategory, recordType, newCount, updatedVec)
+
+        // 2. Gentle discriminative negative margin update on previously wrong category
+        if (previousWrongCategory != null && previousWrongCategory != targetCategory) {
+            val wrong = loadSinglePrototype(db, previousWrongCategory, recordType)
+            if (wrong != null && wrong.sampleCount > 0) {
+                val adj = wrong.sumVector.copyOf()
+                for (i in vec.indices) {
+                    adj[i] -= 0.35f * vec[i]
+                }
+                savePrototype(db, previousWrongCategory, recordType, wrong.sampleCount, adj)
+            }
+        }
+
+        Log.i(TAG, "Self-trained BGE head: cat=$targetCategory type=${recordType.dbValue} count=$newCount")
+        return true
+    }
+
+    /**
+     * Batch self-training on all existing user transactions in SQLite (e.g. imported Yimu bills).
+     * Returns number of samples learned.
+     */
+    fun trainFromHistorySync(
+        context: Context,
+        onProgress: (done: Int, total: Int) -> Unit = { _, _ -> }
+    ): Int {
+        if (!BgeOnnxEncoder.isModelAvailable(context)) return 0
+        val repo = LedgerRepository(context)
+        val txs = repo.queryTransactionsSync().filter { it.note.isNotBlank() }
+        if (txs.isEmpty()) return 0
+
+        val helper = LedgerDatabaseHelper(context)
+        val db = helper.writableDatabase
+        // Rebuild clean prototypes from full history so repeated training doesn't double-count
+        db.delete("bge_prototypes", null, null)
+
+        val accum = HashMap<Pair<String, RecordType>, Pair<Int, FloatArray>>()
+        var learned = 0
+        val total = txs.size
+
+        txs.forEachIndexed { idx, tx ->
+            val vec = BgeOnnxEncoder.encodeSync(context, tx.note)
+            if (vec != null) {
+                val key = tx.categoryName to tx.type
+                val cur = accum[key]
+                if (cur == null) {
+                    accum[key] = 1 to vec.copyOf()
+                } else {
+                    val sum = cur.second
+                    for (i in vec.indices) sum[i] += vec[i]
+                    accum[key] = (cur.first + 1) to sum
+                }
+                learned++
+            }
+            if ((idx + 1) % 5 == 0 || idx == total - 1) {
+                onProgress(idx + 1, total)
+            }
+        }
+
+        db.beginTransaction()
+        try {
+            accum.forEach { (key, pair) ->
+                savePrototype(db, key.first, key.second, pair.first, pair.second)
+            }
+            db.setTransactionSuccessful()
+        } finally {
+            db.endTransaction()
+        }
+        Log.i(TAG, "Batch self-trained BGE head from $learned/$total historical bills (${accum.size} categories)")
+        return learned
+    }
+
+    fun getTrainedStatsSync(context: Context): Pair<Int, Int> {
+        val helper = LedgerDatabaseHelper(context)
+        val db = helper.readableDatabase
+        return db.rawQuery("SELECT COUNT(*), COALESCE(SUM(sample_count), 0) FROM bge_prototypes", null).use { c ->
+            if (c.moveToFirst()) c.getInt(0) to c.getInt(1) else 0 to 0
+        }
+    }
+
+    private fun getOrComputeZeroShotVec(context: Context, categoryName: String): FloatArray? {
+        zeroShotCache[categoryName]?.let { return it }
+        val desc = categoryDescriptions[categoryName] ?: categoryName
+        val vec = BgeOnnxEncoder.encodeSync(context, desc) ?: return null
+        zeroShotCache[categoryName] = vec
+        return vec
+    }
+
+    private fun loadPrototypesSync(context: Context, type: RecordType): Map<String, LearnedPrototype> {
+        val helper = LedgerDatabaseHelper(context)
+        val db = helper.readableDatabase
+        val map = HashMap<String, LearnedPrototype>()
+        db.rawQuery(
+            "SELECT category_name, sample_count, sum_vector FROM bge_prototypes WHERE record_type = ?",
+            arrayOf(type.dbValue)
+        ).use { c ->
+            while (c.moveToNext()) {
+                val name = c.getString(0)
+                val count = c.getInt(1)
+                val blob = c.getBlob(2)
+                val vec = bytesToFloats(blob)
+                if (vec.size == BgeOnnxEncoder.EMBEDDING_DIM) {
+                    map[name] = LearnedPrototype(count, vec)
+                }
+            }
+        }
+        return map
+    }
+
+    private fun loadSinglePrototype(
+        db: android.database.sqlite.SQLiteDatabase,
+        categoryName: String,
+        type: RecordType
+    ): LearnedPrototype? {
+        db.rawQuery(
+            "SELECT sample_count, sum_vector FROM bge_prototypes WHERE category_name = ? AND record_type = ? LIMIT 1",
+            arrayOf(categoryName, type.dbValue)
+        ).use { c ->
+            if (c.moveToFirst()) {
+                val count = c.getInt(0)
+                val vec = bytesToFloats(c.getBlob(1))
+                if (vec.size == BgeOnnxEncoder.EMBEDDING_DIM) {
+                    return LearnedPrototype(count, vec)
+                }
+            }
+        }
+        return null
+    }
+
+    private fun savePrototype(
+        db: android.database.sqlite.SQLiteDatabase,
+        categoryName: String,
+        type: RecordType,
+        count: Int,
+        sumVector: FloatArray
+    ) {
+        val values = ContentValues().apply {
+            put("category_name", categoryName)
+            put("record_type", type.dbValue)
+            put("sample_count", count)
+            put("sum_vector", floatsToBytes(sumVector))
+            put("updated_at", System.currentTimeMillis())
+        }
+        db.insertWithOnConflict(
+            "bge_prototypes",
+            null,
+            values,
+            android.database.sqlite.SQLiteDatabase.CONFLICT_REPLACE
+        )
+    }
+
+    private fun floatsToBytes(arr: FloatArray): ByteArray {
+        val buf = ByteBuffer.allocate(arr.size * 4).order(ByteOrder.LITTLE_ENDIAN)
+        for (v in arr) buf.putFloat(v)
+        return buf.array()
+    }
+
+    private fun bytesToFloats(bytes: ByteArray): FloatArray {
+        val count = bytes.size / 4
+        val buf = ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN)
+        return FloatArray(count) { buf.getFloat() }
+    }
+
+    private fun dot(a: FloatArray, b: FloatArray): Float {
+        val n = minOf(a.size, b.size)
+        var s = 0f
+        for (i in 0 until n) s += a[i] * b[i]
+        return s
+    }
+}

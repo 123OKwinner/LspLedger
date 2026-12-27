@@ -72,6 +72,7 @@ class LedgerDatabaseHelper(context: Context) : SQLiteOpenHelper(
 
         createRawEventsTable(db)
         createCustomRulesTable(db)
+        createBgePrototypesTable(db)
         seedDefaultCategories(db)
     }
 
@@ -93,6 +94,9 @@ class LedgerDatabaseHelper(context: Context) : SQLiteOpenHelper(
         }
         if (oldVersion < 6) {
             restoreVibrantCategoryColors(db)
+        }
+        if (oldVersion < 7) {
+            createBgePrototypesTable(db)
         }
     }
 
@@ -201,6 +205,21 @@ class LedgerDatabaseHelper(context: Context) : SQLiteOpenHelper(
         db.execSQL("CREATE INDEX IF NOT EXISTS idx_raw_created_at ON raw_events(created_at DESC)")
     }
 
+    private fun createBgePrototypesTable(db: SQLiteDatabase) {
+        db.execSQL(
+            """
+            CREATE TABLE IF NOT EXISTS bge_prototypes (
+                category_name TEXT NOT NULL,
+                record_type TEXT NOT NULL,
+                sample_count INTEGER NOT NULL DEFAULT 0,
+                sum_vector BLOB NOT NULL,
+                updated_at INTEGER NOT NULL,
+                PRIMARY KEY (category_name, record_type)
+            )
+            """.trimIndent()
+        )
+    }
+
     private data class DefaultCat(
         val name: String,
         val type: RecordType,
@@ -244,6 +263,6 @@ class LedgerDatabaseHelper(context: Context) : SQLiteOpenHelper(
 
     companion object {
         const val DB_NAME = "lspledger.db"
-        const val DB_VERSION = 6
+        const val DB_VERSION = 7
     }
 }

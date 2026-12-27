@@ -82,4 +82,7 @@ dependencies {
 
     // Lightweight pure-Java reader for legacy .xls (OLE2 BIFF8, e.g. Yimu Accounting exports)
     implementation("net.sourceforge.jexcelapi:jxl:2.6.12")
+
+    // On-device ONNX Runtime (16 KB ELF aligned) for bge-base-zh-v1.5 Chinese semantic embeddings
+    implementation("com.microsoft.onnxruntime:onnxruntime-android:1.22.0")
 }
