@@ -268,6 +268,8 @@ class FloatingConfirmService : Service() {
             )
         )
 
+        var confirmBtnRef: TextView? = null
+
         fun rebuildChipsAndTypeUi() {
             val isExpense = currentType == RecordType.EXPENSE
             val accentColor = if (isExpense) Color.parseColor("#E5484D") else Color.parseColor("#18A058")
@@ -279,6 +281,13 @@ class FloatingConfirmService : Service() {
             }
             currencyLabel.setTextColor(accentColor)
             amountInput.setTextColor(accentColor)
+            confirmBtnRef?.let { btn ->
+                btn.text = if (isExpense) "确认支出" else "确认收入"
+                btn.background = GradientDrawable().apply {
+                    setColor(accentColor)
+                    cornerRadius = dp(12).toFloat()
+                }
+            }
 
             val filtered = allCategories.filter { it.type == currentType }
             if (selectedCategory == null || selectedCategory?.type != currentType) {
@@ -444,13 +453,16 @@ class FloatingConfirmService : Service() {
         }
 
         val confirmBtn = TextView(this).apply {
-            text = "确认入账"
+            text = if (currentType == RecordType.EXPENSE) "确认支出" else "确认收入"
             gravity = Gravity.CENTER
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f)
             setTextColor(Color.WHITE)
             paint.isFakeBoldText = true
             background = GradientDrawable().apply {
-                setColor(Color.parseColor("#3D7EFF"))
+                setColor(
+                    if (currentType == RecordType.EXPENSE) Color.parseColor("#E5484D")
+                    else Color.parseColor("#18A058")
+                )
                 cornerRadius = dp(12).toFloat()
             }
             layoutParams = LinearLayout.LayoutParams(0, dp(50), 1.4f)
@@ -499,6 +511,7 @@ class FloatingConfirmService : Service() {
             }
         }
 
+        confirmBtnRef = confirmBtn
         actions.addView(ignoreBtn)
         actions.addView(confirmBtn)
         sheet.addView(actions)

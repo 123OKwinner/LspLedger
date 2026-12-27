@@ -329,7 +329,7 @@ fun AddRecordOverlay(
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Text(
-                            text = "保存账单",
+                            text = if (currentType == RecordType.EXPENSE) "确认支出" else "确认收入",
                             fontSize = 15.sp,
                             fontWeight = FontWeight.SemiBold
                         )
