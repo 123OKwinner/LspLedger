@@ -255,7 +255,7 @@ fun StatsSection(
                                         verticalAlignment = Alignment.CenterVertically
                                     ) {
                                         Text(
-                                            text = "${stat.categoryName} (${stat.count}笔)",
+                                            text = stat.categoryName,
                                             fontSize = 14.sp,
                                             fontWeight = FontWeight.Medium
                                         )
@@ -432,7 +432,7 @@ fun WeeklyExpenseTrendCard(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(104.dp),
+                    .height(124.dp),
                 horizontalArrangement = Arrangement.SpaceEvenly,
                 verticalAlignment = Alignment.Bottom
             ) {
@@ -444,6 +444,19 @@ fun WeeklyExpenseTrendCard(
                         verticalArrangement = Arrangement.Bottom,
                         modifier = Modifier.weight(1f)
                     ) {
+                        Text(
+                            text = formatBarAmount(v),
+                            fontSize = 10.sp,
+                            fontWeight = if (v > 0) FontWeight.SemiBold else FontWeight.Normal,
+                            color = if (v > 0) {
+                                barColor
+                            } else {
+                                MiuixTheme.colorScheme.onSurfaceVariantSummary.copy(alpha = 0.5f)
+                            },
+                            maxLines = 1,
+                            softWrap = false
+                        )
+                        Spacer(modifier = Modifier.height(4.dp))
                         Box(
                             modifier = Modifier
                                 .width(18.dp)
@@ -465,4 +478,18 @@ fun WeeklyExpenseTrendCard(
             }
         }
     }
+}
+
+private fun formatBarAmount(cents: Long): String {
+    if (cents <= 0L) return "0"
+    if (cents >= 1_000_000L) {
+        return String.format(java.util.Locale.US, "%.1fw", cents / 1_000_000.0)
+    }
+    if (cents % 100L == 0L || cents >= 100_000L) {
+        return (cents / 100L).toString()
+    }
+    if (cents % 10L == 0L) {
+        return "${cents / 100L}.${(cents % 100L) / 10L}"
+    }
+    return formatCents(cents)
 }

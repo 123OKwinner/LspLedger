@@ -131,8 +131,6 @@ fun CategoryManagerOverlay(
                         indication = null,
                         onClick = {}
                     )
-                    .navigationBarsPadding()
-                    .imePadding()
             ) {
                 Column(
                     modifier = Modifier
@@ -145,6 +143,8 @@ fun CategoryManagerOverlay(
                                 stiffness = Spring.StiffnessMediumLow
                             )
                         )
+                        .navigationBarsPadding()
+                        .imePadding()
                         .padding(start = 20.dp, end = 20.dp, top = 12.dp, bottom = 20.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {

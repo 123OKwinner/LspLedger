@@ -16,6 +16,7 @@ import android.text.InputType
 import android.util.TypedValue
 import android.view.Gravity
 import android.view.View
+import android.view.WindowInsets
 import android.view.WindowManager
 import android.view.animation.PathInterpolator
 import android.widget.EditText
@@ -105,17 +106,36 @@ class FloatingConfirmService : Service() {
         }
         val handleColor = if (isDark) Color.parseColor("#44FFFFFF") else Color.parseColor("#2A000000")
 
-        // Flush bottom-docked sheet: rounded top corners only (28dp), 0dp bottom corners
+        // Flush bottom-docked sheet: rounded top corners only (28dp), 0dp bottom corners.
+        // Extends cleanly behind Xiaomi HyperOS gesture pill while keeping buttons above it.
+        val navBarBottomPx = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            wm.currentWindowMetrics.windowInsets
+                .getInsetsIgnoringVisibility(WindowInsets.Type.navigationBars()).bottom
+        } else {
+            val resId = resources.getIdentifier("navigation_bar_height", "dimen", "android")
+            if (resId > 0) resources.getDimensionPixelSize(resId) else dp(24)
+        }
+        val baseBottomPadding = dp(18)
+
         val r = dp(28).toFloat()
         val sheet = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(20), dp(12), dp(20), dp(28))
+            setPadding(dp(20), dp(12), dp(20), baseBottomPadding + navBarBottomPx)
             background = GradientDrawable().apply {
                 setColor(sheetBgColor)
                 cornerRadii = floatArrayOf(r, r, r, r, 0f, 0f, 0f, 0f)
                 setStroke(dp(1), glassBorderColor)
             }
             elevation = dp(18).toFloat()
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                setOnApplyWindowInsetsListener { v, insets ->
+                    val navBottom = insets.getInsetsIgnoringVisibility(WindowInsets.Type.navigationBars()).bottom
+                    val imeBottom = insets.getInsets(WindowInsets.Type.ime()).bottom
+                    val effectiveBottom = if (imeBottom > 0) baseBottomPadding else baseBottomPadding + navBottom
+                    v.setPadding(dp(20), dp(12), dp(20), effectiveBottom)
+                    insets
+                }
+            }
         }
 
         // Top drag handle pill
@@ -412,6 +432,10 @@ class FloatingConfirmService : Service() {
         ).apply {
             gravity = Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
             y = 0
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                // Draw flush behind the gesture navigation bar; only inset for the soft keyboard
+                fitInsetsTypes = WindowInsets.Type.ime()
+            }
             if (!isOpaque && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
                 blurBehindRadius = 56
             }

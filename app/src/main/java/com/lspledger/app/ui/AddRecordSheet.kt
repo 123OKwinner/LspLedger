@@ -137,8 +137,6 @@ fun AddRecordOverlay(
                         indication = null,
                         onClick = {}
                     )
-                    .navigationBarsPadding()
-                    .imePadding()
             ) {
                 Column(
                     modifier = Modifier
@@ -150,6 +148,8 @@ fun AddRecordOverlay(
                             )
                         )
                         .verticalScroll(rememberScrollState())
+                        .navigationBarsPadding()
+                        .imePadding()
                         .padding(start = 20.dp, end = 20.dp, top = 12.dp, bottom = 20.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
