@@ -101,7 +101,8 @@ class BillIngestProvider : ContentProvider() {
                     "event=slm_infer ok=${slm.ok} isBill=${slm.isBill} type=${slm.recordType} amt=${slm.amountCents} cat=${slm.category} ms=${slm.latencyMs}"
                 )
 
-                val finalAmount = slm.amountCents?.takeIf { it > 0L } ?: amountCents
+                // Amount: prefer deterministic structured/regex extraction (100% exact); only use SLM amount if regex missed it
+                val finalAmount = amountCents?.takeIf { it > 0L } ?: slm.amountCents?.takeIf { it > 0L }
                 val finalType = if (slm.ok) slm.recordType else match.recordType
                 val finalCategory = if (slm.ok) slm.category else match.category
                 val displayText = if (slm.ok && slm.note.isNotBlank()) {

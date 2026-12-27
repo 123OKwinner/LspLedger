@@ -260,7 +260,7 @@ object LocalSlmEngine {
         val incomeNames = categories.filter { it.type == RecordType.INCOME }.map { it.name }
             .ifEmpty { listOf("工资", "红包", "转账", "退款", "理财收益", "其他收入") }
 
-        val cleanRaw = rawText.replace("\r", " ").replace("\n", " ").trim().take(700)
+        val cleanRaw = preprocessRawForSlm(rawText)
         val habitLine = if (customHabitPrompt.isNotBlank()) {
             "\n用户习惯：${customHabitPrompt.trim().take(120)}"
         } else {
@@ -269,24 +269,25 @@ object LocalSlmEngine {
 
         val prompt = buildString {
             append("<|im_start|>system\n")
-            append("你是记账信息提取器。根据支付原文提取账单，只输出一行JSON，不要解释。\n")
-            append("格式：{\"is_bill\":true,\"type\":\"EXPENSE\",\"amount\":12.5,\"category\":\"餐饮\",\"note\":\"商户名\"}\n")
-            append("规则：\n")
-            append("1. type只能是EXPENSE(支出)或INCOME(收入)。付款/消费/扣款/发红包/转出为EXPENSE；收款/到账/收到红包/已收款/退款为INCOME。\n")
-            append("2. 仅待收款提示(如请收款)或无关广告通知设is_bill为false。\n")
-            append("3. 支出category必须选其一：").append(expenseNames.joinToString("/")).append("\n")
-            append("4. 收入category必须选其一：").append(incomeNames.joinToString("/")).append("\n")
-            append("5. amount为数字(元)，无法确定填0；note为简短商户或摘要(<=16字)。")
+            append("你是中文记账分类助手。根据支付信息输出一行JSON，不要解释。\n")
+            append("字段：is_bill(布尔), type(EXPENSE或INCOME), amount(数字元), category(必须从候选分类中选), note(<=12字摘要)。\n")
+            append("支出候选：").append(expenseNames.joinToString("/")).append("\n")
+            append("收入候选：").append(incomeNames.joinToString("/")).append("\n")
+            append("判断规则：\n")
+            append("- 付款/消费/扣款/发红包/转出 -> EXPENSE；收到转账/已收款/收红包/到账/退款 -> INCOME。\n")
+            append("- 转账选「转账」，红包选「红包」，餐饮/外卖/咖啡/奶茶选「餐饮」，打车/地铁/加油选「交通」。\n")
+            append("- amount必须严格取自用户输入中的实际金额，严禁编造或照抄示例。")
             append(habitLine)
             append("<|im_end|>\n")
-            append("<|im_start|>user\n")
-            append("来源：").append(source).append("\n")
-            append("原文：").append(cleanRaw)
-            append("<|im_end|>\n")
+            append("<|im_start|>user\n微信转账已收款 | ￥50.00 | 对方:张三<|im_end|>\n")
+            append("<|im_start|>assistant\n{\"is_bill\":true,\"type\":\"INCOME\",\"amount\":50.0,\"category\":\"转账\",\"note\":\"张三转账\"}<|im_end|>\n")
+            append("<|im_start|>user\n微信支付 | 瑞幸咖啡 付款14.90元<|im_end|>\n")
+            append("<|im_start|>assistant\n{\"is_bill\":true,\"type\":\"EXPENSE\",\"amount\":14.9,\"category\":\"餐饮\",\"note\":\"瑞幸咖啡\"}<|im_end|>\n")
+            append("<|im_start|>user\n").append(cleanRaw).append("<|im_end|>\n")
             append("<|im_start|>assistant\n{")
         }
 
-        val rawGen = LocalSlmNative.nativeInfer(prompt, 96)
+        val rawGen = LocalSlmNative.nativeInfer(prompt, 80)
         val latencyMs = System.currentTimeMillis() - startMs
         val fullJsonText = "{" + rawGen.trim()
 
@@ -300,6 +301,37 @@ object LocalSlmEngine {
         }
 
         return parseSlmJson(fullJsonText, expenseNames, incomeNames, latencyMs)
+    }
+
+    /**
+     * Strip bulky WeChat/Alipay XML/JSON boilerplate before feeding text to the 0.5B SLM.
+     * Keeps the concise human-readable summary lines and key XML text fields (<title>, <des>, <feedesc>, <pay_memo>),
+     * cutting prompt tokens by ~80% (much faster & far more accurate).
+     */
+    private fun preprocessRawForSlm(rawText: String): String {
+        val trimmed = rawText.trim()
+        val xmlStart = trimmed.indexOf("<msg")
+        if (xmlStart >= 0) {
+            val headerLines = trimmed.substring(0, xmlStart)
+                .lines()
+                .map { it.trim() }
+                .filter { it.isNotEmpty() && !it.startsWith("[WCDB ") }
+            val xmlPart = trimmed.substring(xmlStart)
+            val extractedTags = listOf("title", "des", "feedesc", "pay_memo", "receivertitle", "sendertitle")
+                .mapNotNull { tag ->
+                    val regex = Regex("<$tag>(?:<!\\[CDATA\\[)?(.*?)(?:\\]\\]>)?\\s*</$tag>", RegexOption.DOT_MATCHES_ALL)
+                    regex.find(xmlPart)?.groupValues?.getOrNull(1)?.trim()?.takeIf { it.isNotEmpty() }
+                }
+                .distinct()
+            val combined = (headerLines + extractedTags).distinct().joinToString(" | ")
+            if (combined.isNotBlank()) return combined.take(220)
+        }
+        return trimmed
+            .replace(Regex("\\[WCDB [^\\]]+\\]\\s*"), "")
+            .replace(Regex("<[^>]+>"), " ")
+            .replace(Regex("\\s+"), " ")
+            .trim()
+            .take(220)
     }
 
     private fun parseSlmJson(

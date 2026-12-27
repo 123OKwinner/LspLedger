@@ -742,10 +742,9 @@ fun RulesAiSection(
                                             }
                                             slmRunningEventId = null
                                             if (slm.ok) {
-                                                val fallbackAmt = ev.amountCents
-                                                    ?: ruleEngine.evaluateRawBill(ev.source, ev.rawText, customRules).amountCents
-                                                    ?: 0L
-                                                val finalAmt = slm.amountCents?.takeIf { it > 0L } ?: fallbackAmt
+                                                val ruleAmt = ev.amountCents?.takeIf { it > 0L }
+                                                    ?: ruleEngine.evaluateRawBill(ev.source, ev.rawText, customRules).amountCents?.takeIf { it > 0L }
+                                                val finalAmt = ruleAmt ?: slm.amountCents?.takeIf { it > 0L } ?: 0L
                                                 val summaryText = if (slm.note.isNotBlank()) {
                                                     "${slm.note} · [本地AI ${slm.latencyMs}ms] ${ev.rawText}"
                                                 } else {
