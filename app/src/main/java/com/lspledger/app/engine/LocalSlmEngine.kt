@@ -7,7 +7,6 @@ import com.lspledger.app.data.CategoryEntity
 import com.lspledger.app.data.RecordType
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import org.json.JSONObject
 import java.io.File
 import java.io.FileOutputStream
 import java.net.HttpURLConnection
@@ -36,9 +35,7 @@ enum class SlmVariant(
     val approxSizeLabel: String,
     val approxBytes: Long,
     val primaryUrl: String,
-    val backupUrl: String,
-    val disableThinking: Boolean = false,
-    val enableThinking: Boolean = false
+    val backupUrl: String
 ) {
     QWEN_1_5B(
         filename = "qwen2.5-1.5b-instruct-q4_0.gguf",
@@ -154,8 +151,7 @@ object LocalSlmEngine {
         val cores = Runtime.getRuntime().availableProcessors()
         val threads = cores.coerceIn(2, 4)
         // Compact n_ctx = 384 saves KV cache allocation time and RAM
-        val nCtx = if (variant.enableThinking) 768 else 384
-        val ok = LocalSlmNative.nativeLoadModel(file.absolutePath, nCtx, threads)
+        val ok = LocalSlmNative.nativeLoadModel(file.absolutePath, 384, threads)
         loadedVariant = if (ok) variant else null
         return ok
     }
@@ -332,8 +328,6 @@ object LocalSlmEngine {
             ""
         }
 
-        val thinkSkip = if (variant.disableThinking) "<think>\n\n</think>\n" else ""
-
         val shopCat = expenseNames.firstOrNull { it == "购物" } ?: expenseNames.first()
         val funCat = expenseNames.firstOrNull { it == "娱乐" } ?: expenseNames.first()
         val outTransferCat = expenseNames.firstOrNull { it == "转账" } ?: expenseNames.firstOrNull { it == "其他支出" } ?: expenseNames.first()
@@ -353,22 +347,17 @@ object LocalSlmEngine {
             append(habitLine)
             append("<|im_end|>\n")
             append("<|im_start|>user\n[收入] 微信转账已收款 | ¥50.00 | 对方:李四<|im_end|>\n")
-            append("<|im_start|>assistant\n").append(thinkSkip).append("收入|50.00|").append(inTransferCat).append("|李四转账<|im_end|>\n")
+            append("<|im_start|>assistant\n收入|50.00|").append(inTransferCat).append("|李四转账<|im_end|>\n")
             append("<|im_start|>user\n[支出] 微信支付 | 拼多多 支付29.90元<|im_end|>\n")
-            append("<|im_start|>assistant\n").append(thinkSkip).append("支出|29.90|").append(shopCat).append("|拼多多<|im_end|>\n")
+            append("<|im_start|>assistant\n支出|29.90|").append(shopCat).append("|拼多多<|im_end|>\n")
             append("<|im_start|>user\n[支出] 微信支付 | 淘票票 购票45.00元<|im_end|>\n")
-            append("<|im_start|>assistant\n").append(thinkSkip).append("支出|45.00|").append(funCat).append("|淘票票<|im_end|>\n")
+            append("<|im_start|>assistant\n支出|45.00|").append(funCat).append("|淘票票<|im_end|>\n")
             append("<|im_start|>user\n[支出] 微信转账转出 | ¥200.00 | 对方:张三<|im_end|>\n")
-            append("<|im_start|>assistant\n").append(thinkSkip).append("支出|200.00|").append(outTransferCat).append("|张三转账<|im_end|>\n")
+            append("<|im_start|>assistant\n支出|200.00|").append(outTransferCat).append("|张三转账<|im_end|>\n")
         }
 
         // Dynamic per-bill suffix (~20-40 tokens only!)
-        val suffix = if (variant.enableThinking) {
-            "<|im_start|>user\n$dirHint$cleanRaw<|im_end|>\n<|im_start|>assistant\n<think>\n"
-        } else {
-            "<|im_start|>user\n$dirHint$cleanRaw<|im_end|>\n<|im_start|>assistant\n$thinkSkip"
-        }
-        val maxGenTokens = if (variant.enableThinking) 220 else 22
+        val suffix = "<|im_start|>user\n$dirHint$cleanRaw<|im_end|>\n<|im_start|>assistant\n"
 
         // Disk-persisted KV cache snapshot path keyed by (variant + prefix hash)
         val kvDir = File(getModelsDir(context), "kvcache").apply { if (!exists()) mkdirs() }
@@ -379,14 +368,13 @@ object LocalSlmEngine {
         val prevPriority = android.os.Process.getThreadPriority(android.os.Process.myTid())
         val rawGen = try {
             android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_URGENT_DISPLAY)
-            LocalSlmNative.nativeInferWithPrefixCache(prefix, suffix, kvCachePath, maxGenTokens)
+            LocalSlmNative.nativeInferWithPrefixCache(prefix, suffix, kvCachePath, 22)
         } finally {
             runCatching { android.os.Process.setThreadPriority(prevPriority) }
         }
         resetIdleUnloadTimer()
         val latencyMs = System.currentTimeMillis() - startMs
-        val afterThink = rawGen.substringAfter("</think>", rawGen)
-        val firstLine = afterThink.lineSequence().map { it.trim() }.firstOrNull { it.isNotEmpty() }.orEmpty()
+        val firstLine = rawGen.lineSequence().map { it.trim() }.firstOrNull { it.isNotEmpty() }.orEmpty()
 
         if (firstLine.isBlank()) {
             return LocalSlmResult(
@@ -495,11 +483,6 @@ object LocalSlmEngine {
         incomeNames: List<String>,
         latencyMs: Long
     ): LocalSlmResult {
-        // Fallback to JSON parser if model still emitted JSON
-        if (line.startsWith("{")) {
-            return parseSlmJson(line, expenseNames, incomeNames, latencyMs)
-        }
-
         val parts = line.split('|', '｜').map { it.trim() }
         if (parts.size < 2) {
             return LocalSlmResult(
@@ -590,13 +573,13 @@ object LocalSlmEngine {
     ): LocalSlmResult {
         val backend = com.lspledger.app.data.AppPreferences(context).getLocalAiBackend()
         return when (backend) {
-            com.lspledger.app.data.LocalAiBackend.PLAN_B_SEMANTIC -> {
+            com.lspledger.app.data.LocalAiBackend.PLAN_A_BGE -> {
                 BgeOnlineClassifier.classifySync(context, source, rawText, categories)
             }
-            com.lspledger.app.data.LocalAiBackend.PLAN_C_SLM -> {
+            com.lspledger.app.data.LocalAiBackend.PLAN_B_QWEN_1_5B -> {
                 parseBillSync(context, source, rawText, categories, customHabitPrompt, SlmVariant.QWEN_1_5B)
             }
-            com.lspledger.app.data.LocalAiBackend.PLAN_D_QWEN_1_5B -> {
+            com.lspledger.app.data.LocalAiBackend.PLAN_C_QWEN_3B -> {
                 parseBillSync(context, source, rawText, categories, customHabitPrompt, SlmVariant.QWEN_3B)
             }
         }
@@ -605,9 +588,9 @@ object LocalSlmEngine {
     fun isSelectedBackendReady(context: Context): Boolean {
         val backend = com.lspledger.app.data.AppPreferences(context).getLocalAiBackend()
         return when (backend) {
-            com.lspledger.app.data.LocalAiBackend.PLAN_B_SEMANTIC -> true
-            com.lspledger.app.data.LocalAiBackend.PLAN_C_SLM -> isModelAvailable(context, SlmVariant.QWEN_1_5B)
-            com.lspledger.app.data.LocalAiBackend.PLAN_D_QWEN_1_5B -> isModelAvailable(context, SlmVariant.QWEN_3B)
+            com.lspledger.app.data.LocalAiBackend.PLAN_A_BGE -> true
+            com.lspledger.app.data.LocalAiBackend.PLAN_B_QWEN_1_5B -> isModelAvailable(context, SlmVariant.QWEN_1_5B)
+            com.lspledger.app.data.LocalAiBackend.PLAN_C_QWEN_3B -> isModelAvailable(context, SlmVariant.QWEN_3B)
         }
     }
 
@@ -655,56 +638,5 @@ object LocalSlmEngine {
             cleaned
         }
         return withProtocolFact.take(220)
-    }
-
-    private fun parseSlmJson(
-        text: String,
-        expenseNames: List<String>,
-        incomeNames: List<String>,
-        latencyMs: Long
-    ): LocalSlmResult {
-        val start = text.indexOf('{')
-        val end = text.indexOf('}', startIndex = maxOf(0, start))
-        val jsonSlice = if (start >= 0 && end > start) text.substring(start, end + 1) else text
-
-        return try {
-            val obj = JSONObject(jsonSlice)
-            val isBill = obj.optBoolean("is_bill", true)
-            val typeStr = obj.optString("type", "EXPENSE").trim().uppercase()
-            val recordType = if (typeStr == "INCOME" || typeStr == "收入") RecordType.INCOME else RecordType.EXPENSE
-
-            val amountDouble = when (val rawAmt = obj.opt("amount")) {
-                is Number -> rawAmt.toDouble()
-                is String -> rawAmt.replace("¥", "").replace("￥", "").replace(",", "").trim().toDoubleOrNull() ?: 0.0
-                else -> 0.0
-            }
-            val amountCents = if (amountDouble > 0.0) (amountDouble * 100.0).roundToLong() else null
-
-            val rawCategory = obj.optString("category", "").trim()
-            val allowed = if (recordType == RecordType.EXPENSE) expenseNames else incomeNames
-            val matchedCategory = allowed.firstOrNull { it == rawCategory }
-                ?: allowed.firstOrNull { rawCategory.contains(it) || it.contains(rawCategory) }
-                ?: if (recordType == RecordType.EXPENSE) "其他支出" else "其他收入"
-
-            val note = obj.optString("note", "").trim().take(24)
-
-            LocalSlmResult(
-                ok = true,
-                isBill = isBill,
-                recordType = recordType,
-                amountCents = amountCents,
-                category = matchedCategory,
-                note = note,
-                latencyMs = latencyMs,
-                rawOutput = jsonSlice
-            )
-        } catch (t: Throwable) {
-            LocalSlmResult(
-                ok = false,
-                latencyMs = latencyMs,
-                rawOutput = text,
-                error = "JSON 解析失败: ${t.message}"
-            )
-        }
     }
 }

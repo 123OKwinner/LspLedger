@@ -1,0 +1,246 @@
+package com.lspledger.app.ui
+
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
+import android.widget.Toast
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.lspledger.app.XposedStatus
+import com.lspledger.app.data.AppLogStore
+import com.lspledger.app.data.CategoryEntity
+import com.lspledger.app.data.CustomRuleEntity
+import com.lspledger.app.data.LedgerRepository
+import com.lspledger.app.data.TransactionItem
+import com.lspledger.app.data.WebDavConfig
+import com.lspledger.app.data.WebDavSyncInterval
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import top.yukonga.miuix.kmp.basic.BasicComponent
+import top.yukonga.miuix.kmp.basic.Button
+import top.yukonga.miuix.kmp.basic.Card
+import top.yukonga.miuix.kmp.basic.MiuixScrollBehavior
+import top.yukonga.miuix.kmp.basic.Scaffold
+import top.yukonga.miuix.kmp.basic.SmallTitle
+import top.yukonga.miuix.kmp.basic.Text
+import top.yukonga.miuix.kmp.basic.TopAppBar
+import top.yukonga.miuix.kmp.extra.SuperArrow
+import top.yukonga.miuix.kmp.extra.SuperSwitch
+import top.yukonga.miuix.kmp.theme.MiuixTheme
+import top.yukonga.miuix.kmp.utils.overScrollVertical
+
+@Composable
+fun SettingsPage(
+    outerPadding: PaddingValues,
+    xposedStatus: XposedStatus,
+    overlayOpaque: Boolean,
+    canOverlay: Boolean,
+    categories: List<CategoryEntity>,
+    transactions: List<TransactionItem>,
+    customRules: List<CustomRuleEntity>,
+    webDavConfig: WebDavConfig,
+    webDavSyncInterval: WebDavSyncInterval,
+    lastWebDavSyncAt: Long,
+    repository: LedgerRepository,
+    onToggleOpaque: (Boolean) -> Unit,
+    onOpenOverlaySettings: () -> Unit,
+    onOpenCategoryManager: () -> Unit,
+    onSaveWebDavConfig: (String, String, String, String) -> Unit,
+    onChangeSyncInterval: (WebDavSyncInterval) -> Unit,
+    onWebDavSynced: (Long) -> Unit
+) {
+    val scrollBehavior = MiuixScrollBehavior()
+    Scaffold(
+        topBar = {
+            TopAppBar(
+                title = "设置",
+                scrollBehavior = scrollBehavior
+            )
+        }
+    ) { innerPadding ->
+        LazyColumn(
+            modifier = Modifier
+                .fillMaxSize()
+                .overScrollVertical()
+                .nestedScroll(scrollBehavior.nestedScrollConnection),
+            contentPadding = PaddingValues(
+                top = innerPadding.calculateTopPadding() + 8.dp,
+                bottom = outerPadding.calculateBottomPadding() + 92.dp,
+                start = 12.dp,
+                end = 12.dp
+            ),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            item(key = "setup_title") { SmallTitle(text = "一 · 首次使用必做（权限与激活）") }
+            item(key = "setup_card") {
+                val ctxForRoot = LocalContext.current
+                val rootScope = rememberCoroutineScope()
+                Card(modifier = Modifier.fillMaxWidth()) {
+                    BasicComponent(
+                        title = if (xposedStatus.active) "1. LSPosed 模块已激活" else "1. 请先激活 LSPosed 模块",
+                        summary = if (xposedStatus.active) {
+                            "${xposedStatus.frameworkName} ${xposedStatus.frameworkVersion} · 已作用域 ${xposedStatus.scopeCount} 个支付应用"
+                        } else {
+                            "打开 LSPosed 管理器启用本模块，勾选微信 / 支付宝 / 云闪付并重启"
+                        }
+                    )
+                    SuperArrow(
+                        title = "2. 悬浮窗权限",
+                        summary = if (canOverlay) "已授予（支付后可即时弹出记账窗）" else "未授予，点击前往开启",
+                        onClick = onOpenOverlaySettings
+                    )
+                    SuperArrow(
+                        title = "3. 一键 Root 后台防杀与弹窗授权",
+                        summary = "自动授予省电白名单、自启动与 HyperOS 后台弹出界面权限",
+                        onClick = {
+                            rootScope.launch(Dispatchers.IO) {
+                                val pkg = ctxForRoot.packageName
+                                val cmd = listOf(
+                                    "dumpsys deviceidle whitelist +$pkg",
+                                    "appops set $pkg RUN_IN_BACKGROUND allow",
+                                    "appops set $pkg RUN_ANY_IN_BACKGROUND allow",
+                                    "appops set $pkg SYSTEM_ALERT_WINDOW allow",
+                                    "appops set $pkg 10021 allow",
+                                    "appops set $pkg 10008 allow"
+                                ).joinToString("; ")
+                                val ok = runCatching {
+                                    val p = Runtime.getRuntime().exec(arrayOf("su", "-c", cmd))
+                                    p.waitFor() == 0
+                                }.getOrDefault(false)
+                                withContext(Dispatchers.Main) {
+                                    Toast.makeText(
+                                        ctxForRoot,
+                                        if (ok) "Root 后台防杀与 HyperOS 后台弹窗权限已全部授予" else "未获取到 Root 权限，请检查 Magisk/KernelSU 授权",
+                                        Toast.LENGTH_LONG
+                                    ).show()
+                                }
+                            }
+                        }
+                    )
+                }
+            }
+
+            item(key = "auto_title") { SmallTitle(text = "二 · 记账外观与分类") }
+            item(key = "auto_card") {
+                Card(modifier = Modifier.fillMaxWidth()) {
+                    SuperArrow(
+                        title = "自定义分类与图标",
+                        summary = "共 ${categories.size} 个分类，支持增删改名称、颜色与矢量图标",
+                        onClick = onOpenCategoryManager
+                    )
+                    SuperSwitch(
+                        title = "底部记账弹窗不透明模式",
+                        summary = "开启为高可读纯色底，关闭为透明毛玻璃",
+                        checked = overlayOpaque,
+                        onCheckedChange = onToggleOpaque
+                    )
+                }
+            }
+
+            item(key = "data_sync") {
+                DataSyncSection(
+                    repository = repository,
+                    categories = categories,
+                    transactions = transactions,
+                    customRules = customRules,
+                    webDavConfig = webDavConfig,
+                    webDavSyncInterval = webDavSyncInterval,
+                    lastWebDavSyncAt = lastWebDavSyncAt,
+                    onSaveWebDavConfig = onSaveWebDavConfig,
+                    onChangeSyncInterval = onChangeSyncInterval,
+                    onWebDavSynced = onWebDavSynced
+                )
+            }
+
+            item(key = "diag_log_title") { SmallTitle(text = "五 · 诊断日志") }
+            item(key = "diag_log_card") {
+                val logCtx = LocalContext.current
+                var showLogs by remember { mutableStateOf(false) }
+                var logText by remember { mutableStateOf("") }
+                Card(modifier = Modifier.fillMaxWidth()) {
+                    BasicComponent(
+                        title = "查看运行日志",
+                        summary = "记录 Hook 投递、本地 AI 识别耗时与 WebDAV 同步状态（不含任何密码）",
+                        onClick = {
+                            showLogs = !showLogs
+                            if (showLogs) {
+                                logText = AppLogStore.readRecentLines(logCtx)
+                            }
+                        }
+                    )
+                    if (showLogs) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 14.dp, vertical = 10.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(200.dp)
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(MiuixTheme.colorScheme.surfaceVariant)
+                                    .padding(10.dp)
+                            ) {
+                                Text(
+                                    text = logText.ifBlank { "暂无运行日志" },
+                                    fontSize = 11.sp,
+                                    color = MiuixTheme.colorScheme.onSurface
+                                )
+                            }
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Button(
+                                    onClick = {
+                                        logText = AppLogStore.readRecentLines(logCtx)
+                                        val cm = logCtx.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                                        cm.setPrimaryClip(ClipData.newPlainText("LspLedgerLog", logText))
+                                        Toast.makeText(logCtx, "日志已复制到剪贴板", Toast.LENGTH_SHORT).show()
+                                    },
+                                    modifier = Modifier.weight(1f)
+                                ) {
+                                    Text(text = "复制日志", fontSize = 13.sp)
+                                }
+                                Button(
+                                    onClick = {
+                                        AppLogStore.clear(logCtx)
+                                        logText = "日志已清空"
+                                    },
+                                    modifier = Modifier.weight(0.7f)
+                                ) {
+                                    Text(text = "清空", fontSize = 13.sp)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

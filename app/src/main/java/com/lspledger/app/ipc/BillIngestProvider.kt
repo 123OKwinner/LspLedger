@@ -88,7 +88,7 @@ class BillIngestProvider : ContentProvider() {
         if (shouldUseLocalSlm) {
             val categories = repo.queryCategoriesSync()
             val habitPrompt = prefs.aiConfig.value.customHabitPrompt
-            val isFastPlanB = prefs.getLocalAiBackend() == com.lspledger.app.data.LocalAiBackend.PLAN_B_SEMANTIC
+            val isFastPlanB = prefs.getLocalAiBackend() == com.lspledger.app.data.LocalAiBackend.PLAN_A_BGE
 
             // Graceful head-start pipeline for Plan B (1.5B) & Plan C (3B):
             // t=0ms: AI starts immediately in background while WeChat/Alipay finishes its own payment animation.

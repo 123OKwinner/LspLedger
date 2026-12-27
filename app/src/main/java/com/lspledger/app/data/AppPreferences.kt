@@ -28,13 +28,13 @@ data class AiConfig(
 }
 
 enum class LocalAiBackend(val code: Int, val label: String) {
-    PLAN_B_SEMANTIC(0, "方案 A · BGE"),
-    PLAN_C_SLM(1, "方案 B · 1.5B"),
-    PLAN_D_QWEN_1_5B(2, "方案 C · 3B");
+    PLAN_A_BGE(0, "方案 A · BGE"),
+    PLAN_B_QWEN_1_5B(1, "方案 B · 1.5B"),
+    PLAN_C_QWEN_3B(2, "方案 C · 3B");
 
     companion object {
         fun fromCode(code: Int): LocalAiBackend =
-            entries.firstOrNull { it.code == code } ?: PLAN_B_SEMANTIC
+            entries.firstOrNull { it.code == code } ?: PLAN_A_BGE
     }
 }
 
@@ -63,20 +63,14 @@ data class WebDavConfig(
 class AppPreferences(context: Context) {
     private val prefs = context.applicationContext.getSharedPreferences("lspledger_prefs", Context.MODE_PRIVATE)
 
-    private val _silentAutoRecord = MutableStateFlow(prefs.getBoolean(KEY_SILENT_AUTO, true))
-    val silentAutoRecord: StateFlow<Boolean> = _silentAutoRecord.asStateFlow()
-
     private val _overlayOpaque = MutableStateFlow(prefs.getBoolean(KEY_OVERLAY_OPAQUE, true))
     val overlayOpaque: StateFlow<Boolean> = _overlayOpaque.asStateFlow()
 
     private val _localSlmEnabled = MutableStateFlow(prefs.getBoolean(KEY_LOCAL_SLM_ENABLED, true))
     val localSlmEnabled: StateFlow<Boolean> = _localSlmEnabled.asStateFlow()
 
-    private val _slmPriorityFirst = MutableStateFlow(prefs.getBoolean(KEY_SLM_PRIORITY_FIRST, true))
-    val slmPriorityFirst: StateFlow<Boolean> = _slmPriorityFirst.asStateFlow()
-
     private val _localAiBackend = MutableStateFlow(
-        LocalAiBackend.fromCode(prefs.getInt(KEY_LOCAL_AI_BACKEND, LocalAiBackend.PLAN_B_SEMANTIC.code))
+        LocalAiBackend.fromCode(prefs.getInt(KEY_LOCAL_AI_BACKEND, LocalAiBackend.PLAN_A_BGE.code))
     )
     val localAiBackend: StateFlow<LocalAiBackend> = _localAiBackend.asStateFlow()
 
@@ -94,13 +88,6 @@ class AppPreferences(context: Context) {
     private val _lastWebDavSyncAt = MutableStateFlow(prefs.getLong(KEY_LAST_WEBDAV_SYNC_AT, 0L))
     val lastWebDavSyncAt: StateFlow<Long> = _lastWebDavSyncAt.asStateFlow()
 
-    fun setSilentAutoRecord(enabled: Boolean) {
-        prefs.edit().putBoolean(KEY_SILENT_AUTO, enabled).apply()
-        _silentAutoRecord.value = enabled
-    }
-
-    fun isSilentAutoRecordEnabled(): Boolean = prefs.getBoolean(KEY_SILENT_AUTO, true)
-
     fun setOverlayOpaque(opaque: Boolean) {
         prefs.edit().putBoolean(KEY_OVERLAY_OPAQUE, opaque).apply()
         _overlayOpaque.value = opaque
@@ -115,20 +102,13 @@ class AppPreferences(context: Context) {
 
     fun isLocalSlmEnabled(): Boolean = prefs.getBoolean(KEY_LOCAL_SLM_ENABLED, true)
 
-    fun setSlmPriorityFirst(slmFirst: Boolean) {
-        prefs.edit().putBoolean(KEY_SLM_PRIORITY_FIRST, slmFirst).apply()
-        _slmPriorityFirst.value = slmFirst
-    }
-
-    fun isSlmPriorityFirst(): Boolean = prefs.getBoolean(KEY_SLM_PRIORITY_FIRST, true)
-
     fun setLocalAiBackend(backend: LocalAiBackend) {
         prefs.edit().putInt(KEY_LOCAL_AI_BACKEND, backend.code).apply()
         _localAiBackend.value = backend
     }
 
     fun getLocalAiBackend(): LocalAiBackend =
-        LocalAiBackend.fromCode(prefs.getInt(KEY_LOCAL_AI_BACKEND, LocalAiBackend.PLAN_B_SEMANTIC.code))
+        LocalAiBackend.fromCode(prefs.getInt(KEY_LOCAL_AI_BACKEND, LocalAiBackend.PLAN_A_BGE.code))
 
     fun saveAiConfig(baseUrl: String, model: String, apiKey: String, customHabitPrompt: String = "") {
         val cleanedUrl = baseUrl.trim().trimEnd('/')
@@ -194,10 +174,8 @@ class AppPreferences(context: Context) {
     fun hasPendingWebDavSync(): Boolean = prefs.getBoolean(KEY_PENDING_WEBDAV_SYNC, false)
 
     companion object {
-        private const val KEY_SILENT_AUTO = "silent_auto_record"
         private const val KEY_OVERLAY_OPAQUE = "overlay_opaque"
         private const val KEY_LOCAL_SLM_ENABLED = "local_slm_enabled"
-        private const val KEY_SLM_PRIORITY_FIRST = "slm_priority_first"
         private const val KEY_LOCAL_AI_BACKEND = "local_ai_backend"
         private const val KEY_AI_BASE_URL = "ai_base_url"
         private const val KEY_AI_MODEL = "ai_model"
@@ -210,6 +188,5 @@ class AppPreferences(context: Context) {
         private const val KEY_WEBDAV_SYNC_INTERVAL = "webdav_sync_interval"
         private const val KEY_LAST_WEBDAV_SYNC_AT = "last_webdav_sync_at"
         private const val KEY_PENDING_WEBDAV_SYNC = "pending_webdav_sync"
-        const val HIGH_CONFIDENCE_THRESHOLD = 0.85f
     }
 }

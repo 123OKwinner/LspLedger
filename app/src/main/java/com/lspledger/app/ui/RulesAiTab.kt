@@ -218,7 +218,7 @@ fun RulesAiSection(
                                         ?: fallbackEval.amountCents?.takeIf { it > 0L }
                                         ?: 0L
                                     // For 1.5B / 3B models: 0ms instant popup + async AI highlight
-                                    if (localAiBackend != LocalAiBackend.PLAN_B_SEMANTIC && Settings.canDrawOverlays(context)) {
+                                    if (localAiBackend != LocalAiBackend.PLAN_A_BGE && Settings.canDrawOverlays(context)) {
                                         val instantType = LocalSlmEngine.detectDefiniteDirection(ev.rawText)
                                             ?: fallbackEval.recordType
                                         val initCat = if (instantType == com.lspledger.app.data.RecordType.EXPENSE) "其他支出" else "其他收入"

@@ -25,33 +25,24 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ReceiptLong
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.AutoAwesome
-import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.DonutLarge
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.LifecycleEventObserver
-import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
@@ -71,11 +62,12 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.lspledger.app.data.AiConfig
 import com.lspledger.app.data.AppPreferences
 import com.lspledger.app.data.CategoryEntity
-import com.lspledger.app.data.CorrectionLogItem
-import com.lspledger.app.data.CustomRuleEntity
 import com.lspledger.app.data.DailyStat
 import com.lspledger.app.data.LedgerEventBus
 import com.lspledger.app.data.LedgerRepository
@@ -83,36 +75,23 @@ import com.lspledger.app.data.LocalAiBackend
 import com.lspledger.app.data.RawEventItem
 import com.lspledger.app.data.RecordType
 import com.lspledger.app.data.TransactionItem
-import com.lspledger.app.data.WebDavConfig
-import com.lspledger.app.data.WebDavSyncInterval
-import com.lspledger.app.data.formatCents
 import com.lspledger.app.engine.LocalKotlinRuleEngine
 import com.lspledger.app.sync.WebDavAutoSync
 import com.lspledger.app.ui.AddRecordOverlay
-import com.lspledger.app.ui.CategoryIcons
+import com.lspledger.app.ui.BillsPage
 import com.lspledger.app.ui.CategoryManagerOverlay
-import com.lspledger.app.ui.DataSyncSection
-import com.lspledger.app.ui.LedgerColors
 import com.lspledger.app.ui.LspLedgerTheme
 import com.lspledger.app.ui.RulesAiSection
+import com.lspledger.app.ui.SettingsPage
 import com.lspledger.app.ui.StatsSection
-import com.lspledger.app.ui.WeeklyExpenseTrendCard
-import com.lspledger.app.ui.formatTimeShort
-import com.lspledger.app.ui.parseHexColor
 import kotlinx.coroutines.launch
-import top.yukonga.miuix.kmp.basic.BasicComponent
-import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.FloatingActionButton
-import top.yukonga.miuix.kmp.basic.HorizontalDivider
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.MiuixScrollBehavior
 import top.yukonga.miuix.kmp.basic.NavigationItem
 import top.yukonga.miuix.kmp.basic.Scaffold
-import top.yukonga.miuix.kmp.basic.SmallTitle
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TopAppBar
-import top.yukonga.miuix.kmp.extra.SuperArrow
-import top.yukonga.miuix.kmp.extra.SuperSwitch
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.utils.overScrollVertical
 import java.util.Calendar
@@ -134,7 +113,6 @@ class MainActivity : ComponentActivity() {
  * - Outer Scaffold with floating HyperOS pill navigation dock
  * - HorizontalPager keeping all 4 pages alive for 120fps swipe & tap transitions
  * - Each page owns its own Scaffold + MiuixScrollBehavior collapsing TopAppBar + overScrollVertical
- * - Pure native Miuix surface / surfaceContainer Card hierarchy
  */
 @Composable
 private fun LspLedgerRootScreen() {
@@ -149,11 +127,8 @@ private fun LspLedgerRootScreen() {
     val daily30Stats by repository.daily30Stats.collectAsState()
     val rawEvents by repository.rawEvents.collectAsState()
     val customRules by repository.customRules.collectAsState()
-    val correctionLogs by repository.correctionLogs.collectAsState()
-    val silentAutoRecord by appPrefs.silentAutoRecord.collectAsState()
     val overlayOpaque by appPrefs.overlayOpaque.collectAsState()
     val localSlmEnabled by appPrefs.localSlmEnabled.collectAsState()
-    val slmPriorityFirst by appPrefs.slmPriorityFirst.collectAsState()
     val localAiBackend by appPrefs.localAiBackend.collectAsState()
     val aiConfig by appPrefs.aiConfig.collectAsState()
     val webDavConfig by appPrefs.webDavConfig.collectAsState()
@@ -335,7 +310,6 @@ private fun LspLedgerRootScreen() {
                     else -> SettingsPage(
                         outerPadding = outerPadding,
                         xposedStatus = xposedStatus,
-                        silentAutoRecord = silentAutoRecord,
                         overlayOpaque = overlayOpaque,
                         canOverlay = canOverlay,
                         categories = categories,
@@ -345,7 +319,6 @@ private fun LspLedgerRootScreen() {
                         webDavSyncInterval = webDavSyncInterval,
                         lastWebDavSyncAt = lastWebDavSyncAt,
                         repository = repository,
-                        onToggleSilent = { appPrefs.setSilentAutoRecord(it) },
                         onToggleOpaque = { appPrefs.setOverlayOpaque(it) },
                         onOpenOverlaySettings = {
                             val intent = Intent(
@@ -503,108 +476,6 @@ private fun AsteriskFloatingPillNavBar(
 }
 
 @Composable
-private fun BillsPage(
-    outerPadding: PaddingValues,
-    monthExpenseCents: Long,
-    monthIncomeCents: Long,
-    monthTxCount: Int,
-    xposedActive: Boolean,
-    daily7Stats: List<DailyStat>,
-    transactions: List<TransactionItem>,
-    onEditItem: (TransactionItem) -> Unit,
-    onDeleteItem: (Long) -> Unit
-) {
-    val scrollBehavior = MiuixScrollBehavior()
-    var visibleCount by remember { mutableIntStateOf(15) }
-    val shownTransactions = remember(transactions, visibleCount) {
-        transactions.take(visibleCount)
-    }
-    Scaffold(
-        topBar = {
-            TopAppBar(
-                title = "账单",
-                scrollBehavior = scrollBehavior
-            )
-        }
-    ) { innerPadding ->
-        LazyColumn(
-            modifier = Modifier
-                .fillMaxSize()
-                .overScrollVertical()
-                .nestedScroll(scrollBehavior.nestedScrollConnection),
-            contentPadding = PaddingValues(
-                top = innerPadding.calculateTopPadding() + 8.dp,
-                bottom = outerPadding.calculateBottomPadding() + 92.dp,
-                start = 12.dp,
-                end = 12.dp
-            ),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            item(key = "hero") {
-                HeroSummaryCard(
-                    monthExpenseCents = monthExpenseCents,
-                    monthIncomeCents = monthIncomeCents,
-                    xposedActive = xposedActive,
-                    txCount = monthTxCount
-                )
-            }
-            item(key = "weekly_trend") {
-                WeeklyExpenseTrendCard(daily7Stats = daily7Stats)
-            }
-            item(key = "tx_title") {
-                SmallTitle(text = "最近账单（显示 ${shownTransactions.size} / ${transactions.size}）")
-            }
-            if (transactions.isEmpty()) {
-                item(key = "tx_empty") {
-                    Card(modifier = Modifier.fillMaxWidth()) {
-                        BasicComponent(
-                            title = "还没有账单记录",
-                            summary = "点击右下角「+」手动记一笔，或在微信/支付宝完成交易后自动入账"
-                        )
-                    }
-                }
-            } else {
-                items(shownTransactions, key = { it.id }) { item ->
-                    TransactionRowCard(
-                        item = item,
-                        onEdit = { onEditItem(item) },
-                        onDelete = { onDeleteItem(item.id) }
-                    )
-                }
-                if (transactions.size > 15) {
-                    item(key = "tx_more") {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            if (visibleCount < transactions.size) {
-                                top.yukonga.miuix.kmp.basic.Button(
-                                    onClick = { visibleCount += 30 },
-                                    modifier = Modifier.weight(1f)
-                                ) {
-                                    Text(
-                                        text = "查看更多（还有 ${transactions.size - visibleCount} 条）",
-                                        fontSize = 13.sp
-                                    )
-                                }
-                            }
-                            if (visibleCount > 15) {
-                                top.yukonga.miuix.kmp.basic.Button(
-                                    onClick = { visibleCount = 15 },
-                                    modifier = Modifier.weight(0.6f)
-                                ) {
-                                    Text(text = "收起", fontSize = 13.sp)
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
 private fun StatsPage(
     outerPadding: PaddingValues,
     repository: LedgerRepository,
@@ -692,389 +563,6 @@ private fun RulesAiPage(
                     onToggleLocalSlm = onToggleLocalSlm,
                     onChangeLocalAiBackend = onChangeLocalAiBackend,
                     onSaveHabitPrompt = onSaveHabitPrompt
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun SettingsPage(
-    outerPadding: PaddingValues,
-    xposedStatus: XposedStatus,
-    silentAutoRecord: Boolean,
-    overlayOpaque: Boolean,
-    canOverlay: Boolean,
-    categories: List<CategoryEntity>,
-    transactions: List<TransactionItem>,
-    customRules: List<CustomRuleEntity>,
-    webDavConfig: WebDavConfig,
-    webDavSyncInterval: WebDavSyncInterval,
-    lastWebDavSyncAt: Long,
-    repository: LedgerRepository,
-    onToggleSilent: (Boolean) -> Unit,
-    onToggleOpaque: (Boolean) -> Unit,
-    onOpenOverlaySettings: () -> Unit,
-    onOpenCategoryManager: () -> Unit,
-    onSaveWebDavConfig: (String, String, String, String) -> Unit,
-    onChangeSyncInterval: (WebDavSyncInterval) -> Unit,
-    onWebDavSynced: (Long) -> Unit
-) {
-    val scrollBehavior = MiuixScrollBehavior()
-    Scaffold(
-        topBar = {
-            TopAppBar(
-                title = "设置",
-                scrollBehavior = scrollBehavior
-            )
-        }
-    ) { innerPadding ->
-        LazyColumn(
-            modifier = Modifier
-                .fillMaxSize()
-                .overScrollVertical()
-                .nestedScroll(scrollBehavior.nestedScrollConnection),
-            contentPadding = PaddingValues(
-                top = innerPadding.calculateTopPadding() + 8.dp,
-                bottom = outerPadding.calculateBottomPadding() + 92.dp,
-                start = 12.dp,
-                end = 12.dp
-            ),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            item(key = "setup_title") { SmallTitle(text = "一 · 首次使用必做（权限与激活）") }
-            item(key = "setup_card") {
-                val ctxForRoot = LocalContext.current
-                val rootScope = rememberCoroutineScope()
-                Card(modifier = Modifier.fillMaxWidth()) {
-                    BasicComponent(
-                        title = if (xposedStatus.active) "1. LSPosed 模块已激活" else "1. 请先激活 LSPosed 模块",
-                        summary = if (xposedStatus.active) {
-                            "${xposedStatus.frameworkName} ${xposedStatus.frameworkVersion} · 已作用域 ${xposedStatus.scopeCount} 个支付应用"
-                        } else {
-                            "打开 LSPosed 管理器启用本模块，勾选微信 / 支付宝 / 云闪付并重启"
-                        }
-                    )
-                    SuperArrow(
-                        title = "2. 悬浮窗权限",
-                        summary = if (canOverlay) "已授予（支付后可即时弹出记账窗）" else "未授予，点击前往开启",
-                        onClick = onOpenOverlaySettings
-                    )
-                    SuperArrow(
-                        title = "3. 一键 Root 后台防杀与弹窗授权",
-                        summary = "自动授予省电白名单、自启动与 HyperOS 后台弹出界面权限",
-                        onClick = {
-                            rootScope.launch(kotlinx.coroutines.Dispatchers.IO) {
-                                val pkg = ctxForRoot.packageName
-                                val cmd = listOf(
-                                    "dumpsys deviceidle whitelist +$pkg",
-                                    "appops set $pkg RUN_IN_BACKGROUND allow",
-                                    "appops set $pkg RUN_ANY_IN_BACKGROUND allow",
-                                    "appops set $pkg SYSTEM_ALERT_WINDOW allow",
-                                    "appops set $pkg 10021 allow",
-                                    "appops set $pkg 10008 allow"
-                                ).joinToString("; ")
-                                val ok = runCatching {
-                                    val p = Runtime.getRuntime().exec(arrayOf("su", "-c", cmd))
-                                    p.waitFor() == 0
-                                }.getOrDefault(false)
-                                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) {
-                                    android.widget.Toast.makeText(
-                                        ctxForRoot,
-                                        if (ok) "Root 后台防杀与 HyperOS 后台弹窗权限已全部授予" else "未获取到 Root 权限，请检查 Magisk/KernelSU 授权",
-                                        android.widget.Toast.LENGTH_LONG
-                                    ).show()
-                                }
-                            }
-                        }
-                    )
-                }
-            }
-
-            item(key = "auto_title") { SmallTitle(text = "二 · 记账外观与分类") }
-            item(key = "auto_card") {
-                Card(modifier = Modifier.fillMaxWidth()) {
-                    SuperArrow(
-                        title = "自定义分类与图标",
-                        summary = "共 ${categories.size} 个分类，支持增删改名称、颜色与矢量图标",
-                        onClick = onOpenCategoryManager
-                    )
-                    SuperSwitch(
-                        title = "底部记账弹窗不透明模式",
-                        summary = "开启为高可读纯色底，关闭为透明毛玻璃",
-                        checked = overlayOpaque,
-                        onCheckedChange = onToggleOpaque
-                    )
-                }
-            }
-
-            item(key = "data_sync") {
-                DataSyncSection(
-                    repository = repository,
-                    categories = categories,
-                    transactions = transactions,
-                    customRules = customRules,
-                    webDavConfig = webDavConfig,
-                    webDavSyncInterval = webDavSyncInterval,
-                    lastWebDavSyncAt = lastWebDavSyncAt,
-                    onSaveWebDavConfig = onSaveWebDavConfig,
-                    onChangeSyncInterval = onChangeSyncInterval,
-                    onWebDavSynced = onWebDavSynced
-                )
-            }
-
-            item(key = "diag_log_title") { SmallTitle(text = "五 · 诊断日志") }
-            item(key = "diag_log_card") {
-                val logCtx = LocalContext.current
-                var showLogs by remember { mutableStateOf(false) }
-                var logText by remember { mutableStateOf("") }
-                Card(modifier = Modifier.fillMaxWidth()) {
-                    BasicComponent(
-                        title = "查看运行日志",
-                        summary = "记录 Hook 投递、本地 AI 识别耗时与 WebDAV 同步状态（不含任何密码）",
-                        onClick = {
-                            showLogs = !showLogs
-                            if (showLogs) {
-                                logText = com.lspledger.app.data.AppLogStore.readRecentLines(logCtx)
-                            }
-                        }
-                    )
-                    if (showLogs) {
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 14.dp, vertical = 10.dp),
-                            verticalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .height(200.dp)
-                                    .clip(RoundedCornerShape(12.dp))
-                                    .background(MiuixTheme.colorScheme.surfaceVariant)
-                                    .padding(10.dp)
-                            ) {
-                                Text(
-                                    text = logText.ifBlank { "暂无运行日志" },
-                                    fontSize = 11.sp,
-                                    color = MiuixTheme.colorScheme.onSurface
-                                )
-                            }
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                top.yukonga.miuix.kmp.basic.Button(
-                                    onClick = {
-                                        logText = com.lspledger.app.data.AppLogStore.readRecentLines(logCtx)
-                                        val cm = logCtx.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
-                                        cm.setPrimaryClip(android.content.ClipData.newPlainText("LspLedgerLog", logText))
-                                        android.widget.Toast.makeText(logCtx, "日志已复制到剪贴板", android.widget.Toast.LENGTH_SHORT).show()
-                                    },
-                                    modifier = Modifier.weight(1f)
-                                ) {
-                                    Text(text = "复制日志", fontSize = 13.sp)
-                                }
-                                top.yukonga.miuix.kmp.basic.Button(
-                                    onClick = {
-                                        com.lspledger.app.data.AppLogStore.clear(logCtx)
-                                        logText = "日志已清空"
-                                    },
-                                    modifier = Modifier.weight(0.7f)
-                                ) {
-                                    Text(text = "清空", fontSize = 13.sp)
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun HeroSummaryCard(
-    monthExpenseCents: Long,
-    monthIncomeCents: Long,
-    xposedActive: Boolean,
-    txCount: Int
-) {
-    val statusColor = if (xposedActive) LedgerColors.IncomeGreen else LedgerColors.WarningAmber
-    Card(modifier = Modifier.fillMaxWidth()) {
-        Column(modifier = Modifier.padding(20.dp)) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    text = "本月支出 · $txCount 笔",
-                    fontSize = 13.sp,
-                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary
-                )
-                Row(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(999.dp))
-                        .background(statusColor.copy(alpha = 0.14f))
-                        .padding(horizontal = 10.dp, vertical = 4.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(5.dp)
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .size(6.dp)
-                            .clip(CircleShape)
-                            .background(statusColor)
-                    )
-                    Text(
-                        text = if (xposedActive) "LSPosed 运行中" else "模块未激活",
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.Medium,
-                        color = statusColor
-                    )
-                }
-            }
-
-            Spacer(modifier = Modifier.height(8.dp))
-            Text(
-                text = "¥ ${formatCents(monthExpenseCents)}",
-                fontSize = 34.sp,
-                fontWeight = FontWeight.Bold,
-                color = LedgerColors.ExpenseRed
-            )
-
-            Spacer(modifier = Modifier.height(16.dp))
-            HorizontalDivider()
-            Spacer(modifier = Modifier.height(12.dp))
-
-            Row(modifier = Modifier.fillMaxWidth()) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = "本月收入",
-                        fontSize = 12.sp,
-                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary
-                    )
-                    Spacer(modifier = Modifier.height(2.dp))
-                    Text(
-                        text = "¥ ${formatCents(monthIncomeCents)}",
-                        fontSize = 16.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = LedgerColors.IncomeGreen
-                    )
-                }
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = "本月结余",
-                        fontSize = 12.sp,
-                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary
-                    )
-                    Spacer(modifier = Modifier.height(2.dp))
-                    Text(
-                        text = "¥ ${formatCents(monthIncomeCents - monthExpenseCents)}",
-                        fontSize = 16.sp,
-                        fontWeight = FontWeight.SemiBold
-                    )
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun TransactionRowCard(
-    item: TransactionItem,
-    onEdit: () -> Unit,
-    onDelete: () -> Unit
-) {
-    val badgeColor = parseHexColor(item.categoryColorHex)
-    val amountPrefix = if (item.type == RecordType.EXPENSE) "-" else "+"
-    val amountColor = if (item.type == RecordType.EXPENSE) {
-        LedgerColors.ExpenseRed
-    } else {
-        LedgerColors.IncomeGreen
-    }
-
-    Card(modifier = Modifier.fillMaxWidth()) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clickable(onClick = onEdit)
-                .padding(horizontal = 16.dp, vertical = 14.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween
-        ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier.weight(1f)
-            ) {
-                Icon(
-                    imageVector = CategoryIcons.resolve(item.categoryIconKey, item.categoryName),
-                    contentDescription = item.categoryName,
-                    tint = badgeColor,
-                    modifier = Modifier.size(24.dp)
-                )
-                Spacer(modifier = Modifier.width(14.dp))
-                Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        Text(
-                            text = item.categoryName,
-                            fontSize = 15.sp,
-                            fontWeight = FontWeight.SemiBold
-                        )
-                        item.tags.take(2).forEach { tag ->
-                            Box(
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(6.dp))
-                                    .background(MiuixTheme.colorScheme.surfaceVariant)
-                                    .padding(horizontal = 6.dp, vertical = 1.dp)
-                            ) {
-                                Text(
-                                    text = tag,
-                                    fontSize = 10.sp,
-                                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary
-                                )
-                            }
-                        }
-                    }
-                    val subtitle = buildString {
-                        if (item.note.isNotEmpty()) {
-                            append(item.note)
-                            append(" · ")
-                        }
-                        append(formatTimeShort(item.occurredAt))
-                    }
-                    Text(
-                        text = subtitle,
-                        fontSize = 12.sp,
-                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                        maxLines = 1
-                    )
-                }
-            }
-
-            Spacer(modifier = Modifier.width(8.dp))
-
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                Text(
-                    text = "$amountPrefix¥${formatCents(item.amountCents)}",
-                    fontSize = 16.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = amountColor
-                )
-                Icon(
-                    imageVector = Icons.Rounded.DeleteOutline,
-                    contentDescription = "删除",
-                    tint = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                    modifier = Modifier
-                        .size(20.dp)
-                        .clickable(onClick = onDelete)
                 )
             }
         }

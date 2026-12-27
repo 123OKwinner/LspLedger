@@ -4,6 +4,7 @@ local.properties
 *.iml
 /build/
 /app/build/
+/app/.cxx/
 /rust-core/target/
 *.apk
 *.aab
