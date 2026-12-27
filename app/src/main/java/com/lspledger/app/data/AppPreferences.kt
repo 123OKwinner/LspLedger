@@ -91,6 +91,9 @@ class AppPreferences(context: Context) {
     private val _onboardingCompleted = MutableStateFlow(prefs.getBoolean(KEY_ONBOARDING_DONE, false))
     val onboardingCompleted: StateFlow<Boolean> = _onboardingCompleted.asStateFlow()
 
+    private val _autoRecordToastOnly = MutableStateFlow(prefs.getBoolean(KEY_AUTO_RECORD_TOAST_ONLY, false))
+    val autoRecordToastOnly: StateFlow<Boolean> = _autoRecordToastOnly.asStateFlow()
+
     fun setOverlayOpaque(opaque: Boolean) {
         prefs.edit().putBoolean(KEY_OVERLAY_OPAQUE, opaque).apply()
         _overlayOpaque.value = opaque
@@ -181,6 +184,13 @@ class AppPreferences(context: Context) {
         _onboardingCompleted.value = done
     }
 
+    fun setAutoRecordToastOnly(enabled: Boolean) {
+        prefs.edit().putBoolean(KEY_AUTO_RECORD_TOAST_ONLY, enabled).apply()
+        _autoRecordToastOnly.value = enabled
+    }
+
+    fun isAutoRecordToastOnly(): Boolean = prefs.getBoolean(KEY_AUTO_RECORD_TOAST_ONLY, false)
+
     companion object {
         private const val KEY_OVERLAY_OPAQUE = "overlay_opaque"
         private const val KEY_LOCAL_SLM_ENABLED = "local_slm_enabled"
@@ -197,5 +207,6 @@ class AppPreferences(context: Context) {
         private const val KEY_LAST_WEBDAV_SYNC_AT = "last_webdav_sync_at"
         private const val KEY_PENDING_WEBDAV_SYNC = "pending_webdav_sync"
         private const val KEY_ONBOARDING_DONE = "onboarding_done"
+        private const val KEY_AUTO_RECORD_TOAST_ONLY = "auto_record_toast_only"
     }
 }

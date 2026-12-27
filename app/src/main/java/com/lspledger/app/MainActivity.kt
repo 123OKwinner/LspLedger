@@ -136,6 +136,7 @@ private fun LspLedgerRootScreen() {
     val webDavSyncInterval by appPrefs.webDavSyncInterval.collectAsState()
     val lastWebDavSyncAt by appPrefs.lastWebDavSyncAt.collectAsState()
     val onboardingCompleted by appPrefs.onboardingCompleted.collectAsState()
+    val autoRecordToastOnly by appPrefs.autoRecordToastOnly.collectAsState()
     val xposedStatus by LspLedgerApp.xposedStatus.collectAsState()
     val ruleEngine = remember { LocalKotlinRuleEngine() }
 
@@ -314,6 +315,7 @@ private fun LspLedgerRootScreen() {
                         outerPadding = outerPadding,
                         xposedStatus = xposedStatus,
                         overlayOpaque = overlayOpaque,
+                        autoRecordToastOnly = autoRecordToastOnly,
                         canOverlay = canOverlay,
                         categories = categories,
                         transactions = transactions,
@@ -323,6 +325,7 @@ private fun LspLedgerRootScreen() {
                         lastWebDavSyncAt = lastWebDavSyncAt,
                         repository = repository,
                         onToggleOpaque = { appPrefs.setOverlayOpaque(it) },
+                        onToggleAutoRecordToastOnly = { appPrefs.setAutoRecordToastOnly(it) },
                         onOpenOverlaySettings = {
                             val intent = Intent(
                                 Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
@@ -402,6 +405,7 @@ private fun LspLedgerRootScreen() {
             xposedStatus = xposedStatus,
             canOverlay = canOverlay,
             localAiBackend = localAiBackend,
+            autoRecordToastOnly = autoRecordToastOnly,
             onOpenOverlaySettings = {
                 val intent = Intent(
                     Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
@@ -410,6 +414,7 @@ private fun LspLedgerRootScreen() {
                 context.startActivity(intent)
             },
             onChangeLocalAiBackend = { appPrefs.setLocalAiBackend(it) },
+            onToggleAutoRecordToastOnly = { appPrefs.setAutoRecordToastOnly(it) },
             onEnableLocalAi = { appPrefs.setLocalSlmEnabled(true) },
             onFinish = {
                 appPrefs.setOnboardingCompleted(true)

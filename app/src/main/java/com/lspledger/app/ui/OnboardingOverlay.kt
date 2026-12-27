@@ -74,8 +74,10 @@ fun OnboardingOverlay(
     xposedStatus: XposedStatus,
     canOverlay: Boolean,
     localAiBackend: LocalAiBackend,
+    autoRecordToastOnly: Boolean,
     onOpenOverlaySettings: () -> Unit,
     onChangeLocalAiBackend: (LocalAiBackend) -> Unit,
+    onToggleAutoRecordToastOnly: (Boolean) -> Unit,
     onEnableLocalAi: () -> Unit,
     onFinish: () -> Unit
 ) {
@@ -392,19 +394,33 @@ fun OnboardingOverlay(
                         StepHeader(
                             icon = Icons.Rounded.CheckCircle,
                             stepLabel = "第 4 步 / 共 4 步",
-                            title = "准备就绪，开始无感记账",
-                            subtitle = "现在可以直接退回桌面，去微信或支付宝正常付款/收款即可。"
+                            title = "选择入账方式，准备就绪",
+                            subtitle = "你可以随时在「设置」里切换手动确认或全自动 Toast 记账。"
                         )
                         Card(modifier = Modifier.fillMaxWidth()) {
                             Column(
                                 modifier = Modifier.padding(18.dp),
-                                verticalArrangement = Arrangement.spacedBy(10.dp)
+                                verticalArrangement = Arrangement.spacedBy(12.dp)
                             ) {
                                 Text(
-                                    text = "• 付款/收款完成 1.2 秒后，底部记账窗会优雅滑出\n• 金额、支出/收入、分类与商户备注都会由本地 AI 自动填好\n• 点一下「确认支出 / 确认收入」即落盘，不用时 0 内存 0 耗电\n• 随时可在「设置」里导入一木/微信/支付宝账单或开启 WebDAV 加密云同步",
+                                    text = "AI 识别后的入账方式",
+                                    fontSize = 15.sp,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                                MiuixSegmentedSwitch(
+                                    options = listOf("手动弹窗确认", "全自动记账 (Toast)"),
+                                    selectedIndex = if (autoRecordToastOnly) 1 else 0,
+                                    onSelect = { idx -> onToggleAutoRecordToastOnly(idx == 1) }
+                                )
+                                Text(
+                                    text = if (autoRecordToastOnly) {
+                                        "• 付款/收款后本地 AI 直接在后台完成分类并自动入账\n• 仅弹出清爽 Toast 提示「支出/收入 · 分类 · ¥金额」，全程零打扰"
+                                    } else {
+                                        "• 付款/收款完成 1.2 秒后，底部记账窗会优雅滑出\n• 金额、收支、分类与商户备注由本地 AI 自动填好，点一下确认即入账"
+                                    },
                                     fontSize = 13.sp,
-                                    lineHeight = 22.sp,
-                                    color = MiuixTheme.colorScheme.onSurface
+                                    lineHeight = 21.sp,
+                                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary
                                 )
                             }
                         }

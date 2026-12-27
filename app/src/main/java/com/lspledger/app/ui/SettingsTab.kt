@@ -57,6 +57,7 @@ fun SettingsPage(
     outerPadding: PaddingValues,
     xposedStatus: XposedStatus,
     overlayOpaque: Boolean,
+    autoRecordToastOnly: Boolean,
     canOverlay: Boolean,
     categories: List<CategoryEntity>,
     transactions: List<TransactionItem>,
@@ -66,6 +67,7 @@ fun SettingsPage(
     lastWebDavSyncAt: Long,
     repository: LedgerRepository,
     onToggleOpaque: (Boolean) -> Unit,
+    onToggleAutoRecordToastOnly: (Boolean) -> Unit,
     onOpenOverlaySettings: () -> Unit,
     onOpenCategoryManager: () -> Unit,
     onSaveWebDavConfig: (String, String, String, String) -> Unit,
@@ -149,9 +151,28 @@ fun SettingsPage(
                 }
             }
 
-            item(key = "auto_title") { SmallTitle(text = "二 · 记账外观与分类") }
+            item(key = "auto_title") { SmallTitle(text = "二 · 记账方式、外观与分类") }
             item(key = "auto_card") {
                 Card(modifier = Modifier.fillMaxWidth()) {
+                    BasicComponent(
+                        title = "AI 识别后的入账方式",
+                        summary = if (autoRecordToastOnly) {
+                            "全自动记账：不弹确认窗，直接入账并弹 Toast 显示收支、分类与金额"
+                        } else {
+                            "手动确认：弹出底部记账窗，核对后点击确认再入账"
+                        }
+                    )
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 6.dp)
+                    ) {
+                        MiuixSegmentedSwitch(
+                            options = listOf("手动弹窗确认", "全自动记账 (Toast)"),
+                            selectedIndex = if (autoRecordToastOnly) 1 else 0,
+                            onSelect = { idx -> onToggleAutoRecordToastOnly(idx == 1) }
+                        )
+                    }
                     SuperArrow(
                         title = "自定义分类与图标",
                         summary = "共 ${categories.size} 个分类，支持增删改名称、颜色与矢量图标",

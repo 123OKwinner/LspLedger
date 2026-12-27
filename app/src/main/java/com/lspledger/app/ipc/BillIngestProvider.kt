@@ -84,23 +84,22 @@ class BillIngestProvider : ContentProvider() {
         // Pure Local AI recognition pipeline (Plan A: BGE / Plan B: Qwen 1.5B / Plan C: Qwen 3B)
         val shouldUseLocalSlm = prefs.isLocalSlmEnabled() &&
             LocalSlmEngine.isSelectedBackendReady(ctx)
+        val autoRecordToastOnly = prefs.isAutoRecordToastOnly() && !bypassDedup
 
         if (shouldUseLocalSlm) {
             val categories = repo.queryCategoriesSync()
             val habitPrompt = prefs.aiConfig.value.customHabitPrompt
             val isFastPlanB = prefs.getLocalAiBackend() == com.lspledger.app.data.LocalAiBackend.PLAN_A_BGE
 
-            // Graceful head-start pipeline for Plan B (1.5B) & Plan C (3B):
+            // Graceful head-start pipeline for Plan B (1.5B) & Plan C (3B) in Manual Confirmation Mode:
             // t=0ms: AI starts immediately in background while WeChat/Alipay finishes its own payment animation.
-            // t=1200ms: Bottom sheet glides up smoothly (not abrupt!), and AI already has a 1.2s head-start:
-            //   - If AI finished within 1.2s, sheet opens with final category ALREADY highlighted!
-            //   - If AI is still running (cold start), sheet opens with amount/direction ready and highlights ~1s later.
+            // t=1200ms: Bottom sheet glides up smoothly (not abrupt!), and AI already has a 1.2s head-start.
             val isIncomingPending = !rawText.contains("isSend=1") && (
                 rawText.contains("待你收款") ||
                     rawText.contains("收到微信转账待收款") ||
                     (rawText.contains("请收款") && !rawText.contains("已收款"))
                 )
-            if (!isFastPlanB && !isIncomingPending && amountCents != null && amountCents > 0L && Settings.canDrawOverlays(ctx)) {
+            if (!autoRecordToastOnly && !isFastPlanB && !isIncomingPending && amountCents != null && amountCents > 0L && Settings.canDrawOverlays(ctx)) {
                 val instantType = LocalSlmEngine.detectDefiniteDirection(rawText) ?: match.recordType
                 val fallbackCat = if (instantType == RecordType.EXPENSE) "其他支出" else "其他收入"
                 val initialCat = categories.firstOrNull { it.type == instantType && it.name == match.category }?.name
@@ -241,7 +240,32 @@ class BillIngestProvider : ContentProvider() {
                             )
                         }
                     }
-                } else if (Settings.canDrawOverlays(ctx)) {
+                } else if (autoRecordToastOnly || !Settings.canDrawOverlays(ctx)) {
+                    val catId = repo.findCategoryIdByNameSync(finalCategory, finalType)
+                    val cleanNote = slm.note.ifBlank { match.merchant }
+                    repo.addTransactionSync(
+                        type = finalType,
+                        amountCents = finalAmount,
+                        categoryId = catId,
+                        tags = listOf(sourceToTag(source), if (autoRecordToastOnly) "自动记账" else "本地AI"),
+                        note = cleanNote,
+                        source = source
+                    )
+                    repo.recordRawEventSync(
+                        source = source,
+                        rawText = rawText,
+                        amountCents = finalAmount,
+                        matchedCategory = finalCategory,
+                        confidence = if (slm.ok) 0.95f else match.confidence,
+                        status = if (autoRecordToastOnly) "AUTO_RECORDED_AI" else "AUTO_NO_OVERLAY_PERM"
+                    )
+                    val toastMsg = if (autoRecordToastOnly) {
+                        "已自动记账：${finalType.label} · $finalCategory · ¥${formatCents(finalAmount)}"
+                    } else {
+                        "LspLedger 本地 AI 已记录：${finalType.label} · $finalCategory · ¥${formatCents(finalAmount)}"
+                    }
+                    showToast(ctx, toastMsg)
+                } else {
                     repo.recordRawEventSync(
                         source = source,
                         rawText = rawText,
@@ -260,25 +284,6 @@ class BillIngestProvider : ContentProvider() {
                             suggestedCategory = finalCategory
                         )
                     }, if (isFastPlanB && !bypassDedup) BGE_GRACEFUL_DELAY_MS else 0L)
-                } else {
-                    val catId = repo.findCategoryIdByNameSync(finalCategory, finalType)
-                    repo.addTransactionSync(
-                        type = finalType,
-                        amountCents = finalAmount,
-                        categoryId = catId,
-                        tags = listOf(sourceToTag(source), if (slm.ok) "本地AI" else "待确认"),
-                        note = slm.note.ifBlank { match.merchant },
-                        source = source
-                    )
-                    repo.recordRawEventSync(
-                        source = source,
-                        rawText = rawText,
-                        amountCents = finalAmount,
-                        matchedCategory = finalCategory,
-                        confidence = if (slm.ok) 0.95f else match.confidence,
-                        status = "AUTO_NO_OVERLAY_PERM"
-                    )
-                    showToast(ctx, "LspLedger 本地 AI 已记录（授予悬浮窗权限可每次弹窗确认）")
                 }
             }
 
@@ -327,8 +332,8 @@ class BillIngestProvider : ContentProvider() {
             return result
         }
 
-        // Always pop up the bottom confirmation sheet so the user confirms every bill before saving
-        if (Settings.canDrawOverlays(ctx)) {
+        // Manual confirmation popup vs Full-auto Toast-only recording
+        if (!autoRecordToastOnly && Settings.canDrawOverlays(ctx)) {
             repo.recordRawEventSync(
                 source = source,
                 rawText = rawText,
@@ -355,7 +360,7 @@ class BillIngestProvider : ContentProvider() {
                 type = match.recordType,
                 amountCents = amountCents,
                 categoryId = catId,
-                tags = (listOf(sourceToTag(source), "待确认") + match.tags).distinct(),
+                tags = (listOf(sourceToTag(source), if (autoRecordToastOnly) "自动记账" else "待确认") + match.tags).distinct(),
                 note = match.merchant,
                 source = source
             )
@@ -365,11 +370,11 @@ class BillIngestProvider : ContentProvider() {
                 amountCents = amountCents,
                 matchedCategory = match.category,
                 confidence = match.confidence,
-                status = "AUTO_NO_OVERLAY_PERM"
+                status = if (autoRecordToastOnly) "AUTO_RECORDED_AI" else "AUTO_NO_OVERLAY_PERM"
             )
-            showToast(ctx, "LspLedger 已记录（授予悬浮窗权限可每次弹窗确认）")
+            showToast(ctx, "已自动记账：${match.recordType.label} · ${match.category} · ¥${formatCents(amountCents)}")
             result.putBoolean(KEY_OK, true)
-            result.putString(KEY_STATUS, "AUTO_NO_OVERLAY_PERM")
+            result.putString(KEY_STATUS, if (autoRecordToastOnly) "AUTO_RECORDED_AI" else "AUTO_NO_OVERLAY_PERM")
         }
 
         return result

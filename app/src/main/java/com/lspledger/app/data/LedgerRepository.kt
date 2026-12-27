@@ -186,7 +186,7 @@ class LedgerRepository(context: Context) {
                 SELECT id FROM raw_events
                 WHERE (source = ? OR source LIKE ?)
                   AND amount_cents = ?
-                  AND status IN ('PENDING_OVERLAY', 'PENDING_OVERLAY_SLM', 'AUTO_NO_OVERLAY_PERM')
+                  AND status IN ('PENDING_OVERLAY', 'PENDING_OVERLAY_SLM', 'AUTO_NO_OVERLAY_PERM', 'AUTO_RECORDED_AI')
                   AND created_at >= ?
                 LIMIT 1
                 """.trimIndent(),
