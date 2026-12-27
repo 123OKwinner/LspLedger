@@ -186,6 +186,12 @@ class AppPreferences(context: Context) {
 
     fun getLastWebDavSyncAt(): Long = prefs.getLong(KEY_LAST_WEBDAV_SYNC_AT, 0L)
 
+    fun setPendingWebDavSync(pending: Boolean) {
+        prefs.edit().putBoolean(KEY_PENDING_WEBDAV_SYNC, pending).apply()
+    }
+
+    fun hasPendingWebDavSync(): Boolean = prefs.getBoolean(KEY_PENDING_WEBDAV_SYNC, false)
+
     companion object {
         private const val KEY_SILENT_AUTO = "silent_auto_record"
         private const val KEY_OVERLAY_OPAQUE = "overlay_opaque"
@@ -202,6 +208,7 @@ class AppPreferences(context: Context) {
         private const val KEY_BACKUP_ENC_PASS = "backup_enc_pass"
         private const val KEY_WEBDAV_SYNC_INTERVAL = "webdav_sync_interval"
         private const val KEY_LAST_WEBDAV_SYNC_AT = "last_webdav_sync_at"
+        private const val KEY_PENDING_WEBDAV_SYNC = "pending_webdav_sync"
         const val HIGH_CONFIDENCE_THRESHOLD = 0.85f
     }
 }

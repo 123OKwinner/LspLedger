@@ -625,7 +625,11 @@ class FloatingConfirmService : Service() {
                 putExtra(EXTRA_TYPE, type.dbValue)
                 putExtra(EXTRA_CATEGORY, suggestedCategory)
             }
-            context.startService(intent)
+            try {
+                context.startService(intent)
+            } catch (t: Throwable) {
+                android.util.Log.w("LspLedgerOverlay", "startService failed in background: ${t.message}")
+            }
         }
     }
 }

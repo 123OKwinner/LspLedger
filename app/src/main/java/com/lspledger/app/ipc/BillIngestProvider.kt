@@ -55,7 +55,7 @@ class BillIngestProvider : ContentProvider() {
         }
 
         val source = extras.getString(KEY_SOURCE)?.ifBlank { "UNKNOWN" } ?: "UNKNOWN"
-        val rawText = extras.getString(KEY_RAW_TEXT)?.trim().orEmpty()
+        val rawText = extras.getString(KEY_RAW_TEXT)?.trim()?.take(8000).orEmpty()
         val bypassDedup = extras.getBoolean(KEY_BYPASS_DEDUP, false)
         if (rawText.isEmpty()) {
             result.putBoolean(KEY_OK, false)
@@ -89,7 +89,9 @@ class BillIngestProvider : ContentProvider() {
         if (shouldUseLocalSlm) {
             val categories = repo.queryCategoriesSync()
             val habitPrompt = prefs.aiConfig.value.customHabitPrompt
-            slmExecutor.execute {
+            val isFastPlanB = prefs.getLocalAiBackend() == com.lspledger.app.data.LocalAiBackend.PLAN_B_SEMANTIC
+
+            val runSlmBlock: () -> Unit = {
                 val slm = LocalSlmEngine.parseBillWithSelectedBackend(
                     context = ctx,
                     source = source,
@@ -122,10 +124,7 @@ class BillIngestProvider : ContentProvider() {
                         confidence = 0.0f,
                         status = "SLM_IGNORED"
                     )
-                    return@execute
-                }
-
-                if (finalAmount == null || finalAmount <= 0L) {
+                } else if (finalAmount == null || finalAmount <= 0L) {
                     if (!bypassDedup) {
                         repo.recordRawEventSync(
                             source = source,
@@ -147,10 +146,7 @@ class BillIngestProvider : ContentProvider() {
                             )
                         }
                     }
-                    return@execute
-                }
-
-                if (Settings.canDrawOverlays(ctx)) {
+                } else if (Settings.canDrawOverlays(ctx)) {
                     repo.recordRawEventSync(
                         source = source,
                         rawText = rawText,
@@ -190,8 +186,18 @@ class BillIngestProvider : ContentProvider() {
                     showToast(ctx, "LspLedger 本地 AI 已记录（授予悬浮窗权限可每次弹窗确认）")
                 }
             }
-            result.putBoolean(KEY_OK, true)
-            result.putString(KEY_STATUS, "SLM_ASYNC_PROCESSING")
+
+            if (isFastPlanB) {
+                // Plan B (~20ms): run inside active Binder call so HyperOS cannot freeze process before popup opens
+                runSlmBlock()
+                result.putBoolean(KEY_OK, true)
+                result.putString(KEY_STATUS, "SLM_PLAN_B_DONE")
+            } else {
+                // Plan C (~1-2s): run asynchronously so payment app Binder thread never blocks
+                slmExecutor.execute(runSlmBlock)
+                result.putBoolean(KEY_OK, true)
+                result.putString(KEY_STATUS, "SLM_ASYNC_PROCESSING")
+            }
             return result
         }
 

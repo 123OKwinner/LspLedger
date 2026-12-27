@@ -122,8 +122,16 @@ object AiRuleGenerator {
     private fun requestRulesFromLlm(config: AiConfig, userPrompt: String): AiRuleResult {
         return try {
             val endpoint = "${config.baseUrl.trimEnd('/')}/chat/completions"
-            val conn = (URL(endpoint).openConnection() as HttpURLConnection).apply {
+            val parsedUrl = URL(endpoint)
+            val isLocalHost = parsedUrl.host in setOf("127.0.0.1", "localhost") ||
+                parsedUrl.host.startsWith("192.168.") ||
+                parsedUrl.host.startsWith("10.")
+            if (!parsedUrl.protocol.equals("https", ignoreCase = true) && !isLocalHost) {
+                return AiRuleResult.Failure("安全拦截：公网 AI 接口必须使用 https:// 以防 API Key 明文泄露")
+            }
+            val conn = (parsedUrl.openConnection() as HttpURLConnection).apply {
                 requestMethod = "POST"
+                instanceFollowRedirects = false
                 connectTimeout = 15_000
                 readTimeout = 30_000
                 doOutput = true

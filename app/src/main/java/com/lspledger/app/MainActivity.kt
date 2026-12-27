@@ -786,6 +786,36 @@ private fun SettingsPage(
                         summary = if (canOverlay) "已授予" else "未授予，点击前往开启",
                         onClick = onOpenOverlaySettings
                     )
+                    val ctxForRoot = LocalContext.current
+                    val rootScope = rememberCoroutineScope()
+                    SuperArrow(
+                        title = "一键 Root 后台防杀与即时弹窗授权",
+                        summary = "通过 su 自动授予省电白名单、后台弹出界面(HyperOS)与自启动权限",
+                        onClick = {
+                            rootScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+                                val pkg = ctxForRoot.packageName
+                                val cmd = listOf(
+                                    "dumpsys deviceidle whitelist +$pkg",
+                                    "appops set $pkg RUN_IN_BACKGROUND allow",
+                                    "appops set $pkg RUN_ANY_IN_BACKGROUND allow",
+                                    "appops set $pkg SYSTEM_ALERT_WINDOW allow",
+                                    "appops set $pkg 10021 allow",
+                                    "appops set $pkg 10008 allow"
+                                ).joinToString("; ")
+                                val ok = runCatching {
+                                    val p = Runtime.getRuntime().exec(arrayOf("su", "-c", cmd))
+                                    p.waitFor() == 0
+                                }.getOrDefault(false)
+                                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) {
+                                    android.widget.Toast.makeText(
+                                        ctxForRoot,
+                                        if (ok) "Root 后台防杀与 HyperOS 后台弹窗权限已全部授予" else "未获取到 Root 权限，请检查 Magisk/KernelSU 授权",
+                                        android.widget.Toast.LENGTH_LONG
+                                    ).show()
+                                }
+                            }
+                        }
+                    )
                     SuperArrow(
                         title = "自定义分类与图标管理",
                         summary = "共 ${categories.size} 个分类，支持增删改与自定义矢量图标",
