@@ -108,7 +108,8 @@ class LedgerRepository(context: Context) {
         tags: List<String>,
         note: String,
         source: String = "MANUAL",
-        occurredAt: Long = System.currentTimeMillis()
+        occurredAt: Long = System.currentTimeMillis(),
+        notify: Boolean = true
     ): Long {
         val db = dbHelper.writableDatabase
         val values = ContentValues().apply {
@@ -122,8 +123,36 @@ class LedgerRepository(context: Context) {
             put("created_at", System.currentTimeMillis())
         }
         val id = db.insert("transactions", null, values)
-        LedgerEventBus.notifyChanged()
+        if (notify) {
+            LedgerEventBus.notifyChanged()
+        }
         return id
+    }
+
+    fun findOrCreateCategoryIdSync(
+        name: String,
+        type: RecordType,
+        colorHex: String = "#FF9F43",
+        iconKey: String = "category"
+    ): Long {
+        val cleanName = name.trim()
+        if (cleanName.isEmpty()) return findCategoryIdByNameSync(cleanName, type)
+        val db = dbHelper.writableDatabase
+        db.rawQuery(
+            "SELECT id FROM categories WHERE name = ? AND type = ? LIMIT 1",
+            arrayOf(cleanName, type.dbValue)
+        ).use { cursor ->
+            if (cursor.moveToFirst()) return cursor.getLong(0)
+        }
+        val values = ContentValues().apply {
+            put("name", cleanName)
+            put("type", type.dbValue)
+            put("color_hex", colorHex)
+            put("icon_key", iconKey)
+            put("sort_order", 50)
+        }
+        val inserted = db.insert("categories", null, values)
+        return if (inserted > 0L) inserted else findCategoryIdByNameSync(cleanName, type)
     }
 
     fun findCategoryIdByNameSync(name: String, type: RecordType): Long {

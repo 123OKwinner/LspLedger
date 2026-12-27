@@ -171,7 +171,7 @@ fun DataSyncSection(
     }
 
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        SmallTitle(text = "历史账单导入导出（微信 / 支付宝 / 钱迹 CSV）")
+        SmallTitle(text = "历史账单导入导出（一木 / 微信 / 支付宝 / 钱迹）")
         Card(modifier = Modifier.fillMaxWidth()) {
             Column(
                 modifier = Modifier.padding(14.dp),
@@ -191,15 +191,15 @@ fun DataSyncSection(
                     }
                     Button(
                         onClick = {
-                            if (!busy) importCsvLauncher.launch(arrayOf("text/*", "application/csv", "*/*"))
+                            if (!busy) importCsvLauncher.launch(arrayOf("*/*"))
                         },
                         modifier = Modifier.weight(1f)
                     ) {
-                        Text(text = "导入 CSV", fontSize = 13.sp)
+                        Text(text = "导入 CSV / Excel", fontSize = 13.sp)
                     }
                 }
                 Text(
-                    text = "自动识别微信/支付宝官方账单（含 GBK 编码）与钱迹通用 CSV，自动去重并补全分类",
+                    text = "原生支持一木记账 (.xlsx/.csv)、微信/支付宝官方账单（含 GBK）与钱迹 CSV，自动去重、映射分类并补齐缺失分类",
                     fontSize = 12.sp,
                     color = MiuixTheme.colorScheme.onSurfaceVariantSummary
                 )
