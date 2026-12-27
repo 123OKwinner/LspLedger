@@ -81,6 +81,7 @@ import com.lspledger.app.ui.AddRecordOverlay
 import com.lspledger.app.ui.BillsPage
 import com.lspledger.app.ui.CategoryManagerOverlay
 import com.lspledger.app.ui.LspLedgerTheme
+import com.lspledger.app.ui.OnboardingOverlay
 import com.lspledger.app.ui.RulesAiSection
 import com.lspledger.app.ui.SettingsPage
 import com.lspledger.app.ui.StatsSection
@@ -134,10 +135,12 @@ private fun LspLedgerRootScreen() {
     val webDavConfig by appPrefs.webDavConfig.collectAsState()
     val webDavSyncInterval by appPrefs.webDavSyncInterval.collectAsState()
     val lastWebDavSyncAt by appPrefs.lastWebDavSyncAt.collectAsState()
+    val onboardingCompleted by appPrefs.onboardingCompleted.collectAsState()
     val xposedStatus by LspLedgerApp.xposedStatus.collectAsState()
     val ruleEngine = remember { LocalKotlinRuleEngine() }
 
     var canOverlay by remember { mutableStateOf(Settings.canDrawOverlays(context)) }
+    var forceShowOnboarding by remember { mutableStateOf(false) }
 
     val lifecycleOwner = LocalLifecycleOwner.current
     DisposableEffect(lifecycleOwner) {
@@ -332,7 +335,8 @@ private fun LspLedgerRootScreen() {
                             appPrefs.saveWebDavConfig(url, user, pass, encPass)
                         },
                         onChangeSyncInterval = { appPrefs.setWebDavSyncInterval(it) },
-                        onWebDavSynced = { appPrefs.setLastWebDavSyncAt(it) }
+                        onWebDavSynced = { appPrefs.setLastWebDavSyncAt(it) },
+                        onReopenOnboarding = { forceShowOnboarding = true }
                     )
                 }
             }
@@ -390,6 +394,26 @@ private fun LspLedgerRootScreen() {
             },
             onDeleteCategory = { id ->
                 scope.launch { repository.deleteCategory(id) }
+            }
+        )
+
+        OnboardingOverlay(
+            visible = !onboardingCompleted || forceShowOnboarding,
+            xposedStatus = xposedStatus,
+            canOverlay = canOverlay,
+            localAiBackend = localAiBackend,
+            onOpenOverlaySettings = {
+                val intent = Intent(
+                    Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                    Uri.parse("package:${context.packageName}")
+                )
+                context.startActivity(intent)
+            },
+            onChangeLocalAiBackend = { appPrefs.setLocalAiBackend(it) },
+            onEnableLocalAi = { appPrefs.setLocalSlmEnabled(true) },
+            onFinish = {
+                appPrefs.setOnboardingCompleted(true)
+                forceShowOnboarding = false
             }
         )
     }

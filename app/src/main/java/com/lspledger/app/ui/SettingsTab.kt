@@ -70,7 +70,8 @@ fun SettingsPage(
     onOpenCategoryManager: () -> Unit,
     onSaveWebDavConfig: (String, String, String, String) -> Unit,
     onChangeSyncInterval: (WebDavSyncInterval) -> Unit,
-    onWebDavSynced: (Long) -> Unit
+    onWebDavSynced: (Long) -> Unit,
+    onReopenOnboarding: () -> Unit
 ) {
     val scrollBehavior = MiuixScrollBehavior()
     Scaffold(
@@ -139,6 +140,11 @@ fun SettingsPage(
                                 }
                             }
                         }
+                    )
+                    SuperArrow(
+                        title = "4. 重新打开新手引导向导",
+                        summary = "一步步检查 LSPosed、悬浮窗与本地 AI 模型配置",
+                        onClick = onReopenOnboarding
                     )
                 }
             }

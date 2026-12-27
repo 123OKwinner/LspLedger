@@ -88,6 +88,9 @@ class AppPreferences(context: Context) {
     private val _lastWebDavSyncAt = MutableStateFlow(prefs.getLong(KEY_LAST_WEBDAV_SYNC_AT, 0L))
     val lastWebDavSyncAt: StateFlow<Long> = _lastWebDavSyncAt.asStateFlow()
 
+    private val _onboardingCompleted = MutableStateFlow(prefs.getBoolean(KEY_ONBOARDING_DONE, false))
+    val onboardingCompleted: StateFlow<Boolean> = _onboardingCompleted.asStateFlow()
+
     fun setOverlayOpaque(opaque: Boolean) {
         prefs.edit().putBoolean(KEY_OVERLAY_OPAQUE, opaque).apply()
         _overlayOpaque.value = opaque
@@ -173,6 +176,11 @@ class AppPreferences(context: Context) {
 
     fun hasPendingWebDavSync(): Boolean = prefs.getBoolean(KEY_PENDING_WEBDAV_SYNC, false)
 
+    fun setOnboardingCompleted(done: Boolean) {
+        prefs.edit().putBoolean(KEY_ONBOARDING_DONE, done).apply()
+        _onboardingCompleted.value = done
+    }
+
     companion object {
         private const val KEY_OVERLAY_OPAQUE = "overlay_opaque"
         private const val KEY_LOCAL_SLM_ENABLED = "local_slm_enabled"
@@ -188,5 +196,6 @@ class AppPreferences(context: Context) {
         private const val KEY_WEBDAV_SYNC_INTERVAL = "webdav_sync_interval"
         private const val KEY_LAST_WEBDAV_SYNC_AT = "last_webdav_sync_at"
         private const val KEY_PENDING_WEBDAV_SYNC = "pending_webdav_sync"
+        private const val KEY_ONBOARDING_DONE = "onboarding_done"
     }
 }
