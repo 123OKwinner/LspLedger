@@ -149,10 +149,10 @@ object LocalSlmEngine {
         if (LocalSlmNative.nativeIsLoaded() && loadedVariant == variant) return true
 
         val hw = DeviceAiProfile.detect()
-        // Compact n_ctx = 384 + zero-copy mmap + SoC-adaptive decode/prefill big-core threads
+        // Compact n_ctx = 512 + zero-copy mmap + SoC-adaptive anti-stutter threads
         val ok = LocalSlmNative.nativeLoadModelEx(
             file.absolutePath,
-            384,
+            512,
             hw.slmDecodeThreads,
             hw.slmPrefillThreads,
             false
@@ -340,30 +340,45 @@ object LocalSlmEngine {
                 ""
             }
 
+            val foodCat = expenseNames.firstOrNull { it == "餐饮" } ?: expenseNames.first()
+            val trafficCat = expenseNames.firstOrNull { it == "交通" } ?: expenseNames.first()
             val shopCat = expenseNames.firstOrNull { it == "购物" } ?: expenseNames.first()
             val funCat = expenseNames.firstOrNull { it == "娱乐" } ?: expenseNames.first()
+            val lifeCat = expenseNames.firstOrNull { it == "居住" || it == "生活缴费" || it == "房租" } ?: expenseNames.first()
+            val medCat = expenseNames.firstOrNull { it == "医疗" } ?: expenseNames.first()
+            val studyCat = expenseNames.firstOrNull { it == "学习" } ?: expenseNames.first()
             val outTransferCat = expenseNames.firstOrNull { it == "转账" } ?: expenseNames.firstOrNull { it == "其他支出" } ?: expenseNames.first()
             val inTransferCat = incomeNames.firstOrNull { it == "转账" } ?: incomeNames.firstOrNull { it == "其他收入" } ?: incomeNames.first()
+            val refundCat = incomeNames.firstOrNull { it == "退款" } ?: incomeNames.firstOrNull { it == "其他收入" } ?: incomeNames.first()
+            val otherExpCat = expenseNames.firstOrNull { it == "其他支出" } ?: expenseNames.last()
 
-            // Static prefix (persisted as disk KV snapshot -> 0 extra cold-start prefill cost!)
-            // 1. First-person perspective: "你是手机主人，收款方是收你钱的商家，属于支出"
-            // 2. Concise 4-field output (类型|金额|分类|简短商户备注, note capped at 2-6 chars -> minimal token overhead)
+            // Compact, zero-dilution static prefix (persisted as disk KV snapshot -> fast cold start)
+            // Empirically tuned on Xiaomi 17 (Qwen2.5 1.5B & 3B) to avoid attention dilution & recency bias.
             val prefix = buildString {
                 append("<|im_start|>system\n")
-                append("你是手机主人的记账助手，以付款/收款当事人视角判断：微信支付凭证里的「收款方」是收你钱的商家，属于支出。\n")
-                append("只输出一行：类型|金额|分类|备注\n")
-                append("类型：支出、收入、非账单；备注只写2到6字商户名或对象（如瑞幸咖啡、张三转账）。\n")
+                append("你是记账助手。按付款人视角解析消息，严格输出单行4段（必含3个竖线）：类型|金额|分类|备注\n")
+                append("类型：支出、收入、非账单（收款方=商家=支出；订单取消/未支付=非账单）。\n")
                 append("支出分类：").append(expenseNames.joinToString("/")).append("\n")
                 append("收入分类：").append(incomeNames.joinToString("/")).append("\n")
-                append("提示：电影音乐会员=娱乐，水电燃气物业=居住，药房医院=医疗，书课专栏=学习，单车加油打车=交通，网购超市服装=购物。分类必须原样选上方名称。")
+                append("规则：").append(foodCat).append("(饭/外卖/咖啡/奶茶)；")
+                append(trafficCat).append("(打车/地铁/加油/高铁)；")
+                append(shopCat).append("(淘宝/拼多多/京东/超市/服装)；")
+                append(funCat).append("(电影/游戏/视频会员)；")
+                append(lifeCat).append("(房租/水电/话费)；")
+                append(medCat).append("(医院/药房)；")
+                append(studyCat).append("(书/课程)。备注只写2-5字商户名，去掉公司和门店。")
                 append(habitLine)
                 append("<|im_end|>\n")
-                append("<|im_start|>user\n[收入] 微信转账已收款 | ¥50.00 | 对方:李四<|im_end|>\n")
-                append("<|im_start|>assistant\n收入|50.00|").append(inTransferCat).append("|李四转账<|im_end|>\n")
-                append("<|im_start|>user\n[支出] 微信支付 | 拼多多 支付29.90元<|im_end|>\n")
-                append("<|im_start|>assistant\n支出|29.90|").append(shopCat).append("|拼多多<|im_end|>\n")
-                append("<|im_start|>user\n[支出] 微信支付 | 淘票票 购票45.00元<|im_end|>\n")
-                append("<|im_start|>assistant\n支出|45.00|").append(funCat).append("|淘票票<|im_end|>\n")
+                append("<|im_start|>user\n[支出] 微信支付凭证 | ¥36.00 | 收款方:深圳市星巴克咖啡有限公司万象城店<|im_end|>\n")
+                append("<|im_start|>assistant\n支出|36.00|").append(foodCat).append("|星巴克<|im_end|>\n")
+                append("<|im_start|>user\n[收入] 微信支付 | 退款到账 ¥45.00 拼多多<|im_end|>\n")
+                append("<|im_start|>assistant\n收入|45.00|").append(refundCat).append("|拼多多退款<|im_end|>\n")
+                append("<|im_start|>user\n微信支付 | 订单已取消，无需支付<|im_end|>\n")
+                append("<|im_start|>assistant\n非账单|0|").append(otherExpCat).append("|订单取消<|im_end|>\n")
+                append("<|im_start|>user\n[支出] 支付宝 | 扣款25.00元 爱奇艺VIP会员<|im_end|>\n")
+                append("<|im_start|>assistant\n支出|25.00|").append(funCat).append("|爱奇艺<|im_end|>\n")
+                append("<|im_start|>user\n[支出] 微信支付 | 付款100.00元 国家电网电费<|im_end|>\n")
+                append("<|im_start|>assistant\n支出|100.00|").append(lifeCat).append("|电费<|im_end|>\n")
                 append("<|im_start|>user\n[支出] 微信转账转出 | ¥200.00 | 对方:张三<|im_end|>\n")
                 append("<|im_start|>assistant\n支出|200.00|").append(outTransferCat).append("|张三转账<|im_end|>\n")
             }
@@ -376,7 +391,7 @@ object LocalSlmEngine {
             val kvKey = "${variant.name}_${prefix.hashCode().toUInt().toString(16)}"
             val kvCachePath = File(kvDir, "$kvKey.kvcache").absolutePath
 
-            val rawGen = LocalSlmNative.nativeInferWithPrefixCache(prefix, suffix, kvCachePath, 22)
+            val rawGen = LocalSlmNative.nativeInferWithPrefixCache(prefix, suffix, kvCachePath, 24)
             resetIdleUnloadTimer()
             val latencyMs = System.currentTimeMillis() - startMs
             val firstLine = rawGen.lineSequence().map { it.trim() }.firstOrNull { it.isNotEmpty() }.orEmpty()
