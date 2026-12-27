@@ -144,7 +144,11 @@ fun RulesAiSection(
                 key(ev.id) {
                     var isExpanded by remember(ev.id) { mutableStateOf(false) }
                     val previewText = remember(ev.id, ev.rawText) {
-                        ev.rawText.take(120).replace("\n", " ")
+                        ev.rawText
+                            .replace(Regex("^\\[[^\\]]+\\]\\s*"), "")
+                            .replace("\n", " ")
+                            .trim()
+                            .take(120)
                     }
                     val formattedTime = remember(ev.createdAt) { formatTimeShort(ev.createdAt) }
                     val isSlmRunning = slmRunningEventId == ev.id
