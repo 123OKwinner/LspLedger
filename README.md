@@ -1,6 +1,6 @@
 # LspLedger
 
-一个自用的 Android Root + LSPosed 自动记账应用，支持本地离线 AI 识别账单。
+一个自用的 Android Root + LSPosed 自动记账应用，支持本地离线 AI 识别账单。此项目主要用于个人使用。
 
 ## 主要功能
 
