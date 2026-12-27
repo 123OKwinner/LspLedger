@@ -22,9 +22,13 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.key
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -612,90 +616,80 @@ fun RulesAiSection(
                 if (showAllEvents) rawEvents.take(20) else rawEvents.take(6)
             }
             visibleEvents.forEach { ev ->
-                val isExpanded = expandedEventId == ev.id
-                // Avoid eager regex evaluation on all raw events during initial page composition;
-                // only run live re-evaluation when the user expands a specific event.
-                val liveEval = if (isExpanded) {
-                    remember(ev.id, ev.rawText, customRules) {
-                        ruleEngine.evaluateRawBill(ev.source, ev.rawText, customRules)
+                key(ev.id) {
+                    var isExpanded by remember(ev.id) { mutableStateOf(false) }
+                    val previewText = remember(ev.id, ev.rawText) {
+                        ev.rawText.take(120).replace("\n", " ")
                     }
-                } else {
-                    null
-                }
-                Card(
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clickable {
-                                expandedEventId = if (isExpanded) null else ev.id
-                            }
-                            .padding(14.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    val formattedTime = remember(ev.createdAt) { formatTimeShort(ev.createdAt) }
+                    val liveEval = if (isExpanded) {
+                        remember(ev.id, ev.rawText, customRules) {
+                            ruleEngine.evaluateRawBill(ev.source, ev.rawText, customRules)
+                        }
+                    } else {
+                        null
+                    }
+                    Card(
+                        modifier = Modifier.fillMaxWidth()
                     ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable { isExpanded = !isExpanded }
+                                .padding(14.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            Text(
-                                text = "${ev.source} · ${ev.status}",
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                color = MiuixTheme.colorScheme.primary
-                            )
-                            Text(
-                                text = "${formatTimeShort(ev.createdAt)} · " + if (isExpanded) "收起原文 ▲" else "展开原文 ▼",
-                                fontSize = 11.sp,
-                                color = MiuixTheme.colorScheme.onSurfaceVariantSummary
-                            )
-                        }
-
-                        if (!isExpanded) {
-                            Text(
-                                text = ev.rawText.take(120).replace("\n", " "),
-                                fontSize = 13.sp,
-                                maxLines = 2,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-
-                        AnimatedVisibility(
-                            visible = isExpanded,
-                            enter = expandVertically(
-                                animationSpec = spring(
-                                    dampingRatio = Spring.DampingRatioNoBouncy,
-                                    stiffness = Spring.StiffnessMediumLow
-                                )
-                            ) + fadeIn(tween(durationMillis = 180, easing = FastOutSlowInEasing)),
-                            exit = shrinkVertically(
-                                animationSpec = tween(durationMillis = 160, easing = FastOutSlowInEasing)
-                            ) + fadeOut(tween(durationMillis = 140, easing = FastOutSlowInEasing))
-                        ) {
-                            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
                                 Text(
-                                    text = "原始捕获完整信息（共 ${ev.rawText.length} 字符）：",
+                                    text = "${ev.source} · ${ev.status}",
                                     fontSize = 12.sp,
-                                    fontWeight = FontWeight.Medium,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = MiuixTheme.colorScheme.primary
+                                )
+                                Text(
+                                    text = "$formattedTime · " + if (isExpanded) "收起原文 ▲" else "展开原文 ▼",
+                                    fontSize = 11.sp,
                                     color = MiuixTheme.colorScheme.onSurfaceVariantSummary
                                 )
-                                Box(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .clip(RoundedCornerShape(10.dp))
-                                        .background(MiuixTheme.colorScheme.surfaceVariant)
-                                        .padding(10.dp)
-                                ) {
+                            }
+
+                            if (!isExpanded) {
+                                Text(
+                                    text = previewText,
+                                    fontSize = 13.sp,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            } else {
+                                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                                     Text(
-                                        text = ev.rawText,
-                                        fontSize = 11.sp,
-                                        fontFamily = FontFamily.Monospace,
-                                        color = MiuixTheme.colorScheme.onSurface
+                                        text = "原始捕获完整信息（共 ${ev.rawText.length} 字符，可内部上下滑动）：",
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.Medium,
+                                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary
                                     )
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .heightIn(max = 260.dp)
+                                            .clip(RoundedCornerShape(12.dp))
+                                            .background(MiuixTheme.colorScheme.surfaceVariant)
+                                            .verticalScroll(rememberScrollState())
+                                            .padding(10.dp)
+                                    ) {
+                                        Text(
+                                            text = ev.rawText,
+                                            fontSize = 11.sp,
+                                            fontFamily = FontFamily.Monospace,
+                                            color = MiuixTheme.colorScheme.onSurface
+                                        )
+                                    }
                                 }
                             }
-                        }
 
                         Text(
                             text = if (liveEval != null) {
@@ -832,6 +826,7 @@ fun RulesAiSection(
                                 }
                             }
                         }
+                    }
                     }
                 }
             }
