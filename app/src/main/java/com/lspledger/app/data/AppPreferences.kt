@@ -46,6 +46,9 @@ class AppPreferences(context: Context) {
     private val _overlayOpaque = MutableStateFlow(prefs.getBoolean(KEY_OVERLAY_OPAQUE, true))
     val overlayOpaque: StateFlow<Boolean> = _overlayOpaque.asStateFlow()
 
+    private val _localSlmEnabled = MutableStateFlow(prefs.getBoolean(KEY_LOCAL_SLM_ENABLED, false))
+    val localSlmEnabled: StateFlow<Boolean> = _localSlmEnabled.asStateFlow()
+
     private val _aiConfig = MutableStateFlow(loadAiConfig())
     val aiConfig: StateFlow<AiConfig> = _aiConfig.asStateFlow()
 
@@ -65,6 +68,13 @@ class AppPreferences(context: Context) {
     }
 
     fun isOverlayOpaqueEnabled(): Boolean = prefs.getBoolean(KEY_OVERLAY_OPAQUE, true)
+
+    fun setLocalSlmEnabled(enabled: Boolean) {
+        prefs.edit().putBoolean(KEY_LOCAL_SLM_ENABLED, enabled).apply()
+        _localSlmEnabled.value = enabled
+    }
+
+    fun isLocalSlmEnabled(): Boolean = prefs.getBoolean(KEY_LOCAL_SLM_ENABLED, false)
 
     fun saveAiConfig(baseUrl: String, model: String, apiKey: String, customHabitPrompt: String = "") {
         val cleanedUrl = baseUrl.trim().trimEnd('/')
@@ -108,6 +118,7 @@ class AppPreferences(context: Context) {
     companion object {
         private const val KEY_SILENT_AUTO = "silent_auto_record"
         private const val KEY_OVERLAY_OPAQUE = "overlay_opaque"
+        private const val KEY_LOCAL_SLM_ENABLED = "local_slm_enabled"
         private const val KEY_AI_BASE_URL = "ai_base_url"
         private const val KEY_AI_MODEL = "ai_model"
         private const val KEY_AI_API_KEY = "ai_api_key"

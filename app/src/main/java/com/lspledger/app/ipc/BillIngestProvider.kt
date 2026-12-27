@@ -17,7 +17,9 @@ import com.lspledger.app.data.LedgerRepository
 import com.lspledger.app.data.RecordType
 import com.lspledger.app.data.formatCents
 import com.lspledger.app.engine.LocalKotlinRuleEngine
+import com.lspledger.app.engine.LocalSlmEngine
 import com.lspledger.app.overlay.FloatingConfirmService
+import java.util.concurrent.Executors
 
 /**
  * Cross-process bill ingestion provider called by LSPosed hooks running inside
@@ -28,6 +30,7 @@ import com.lspledger.app.overlay.FloatingConfirmService
 class BillIngestProvider : ContentProvider() {
 
     private val mainHandler = Handler(Looper.getMainLooper())
+    private val slmExecutor = Executors.newSingleThreadExecutor()
 
     override fun onCreate(): Boolean = true
 
@@ -62,6 +65,7 @@ class BillIngestProvider : ContentProvider() {
 
         val repo = LedgerRepository(ctx)
         val engine = LocalKotlinRuleEngine()
+        val prefs = AppPreferences(ctx)
 
         val customRules = repo.queryCustomRulesSync()
         val match = engine.evaluateRawBill(source, rawText, customRules)
@@ -71,6 +75,114 @@ class BillIngestProvider : ContentProvider() {
             Log.i(TAG, "event=ingest_deduped source=$source")
             result.putBoolean(KEY_OK, true)
             result.putString(KEY_STATUS, "DEDUPED")
+            return result
+        }
+
+        // Route through on-device Qwen2.5-0.5B SLM asynchronously when enabled and model is ready
+        if (prefs.isLocalSlmEnabled() && LocalSlmEngine.isModelAvailable(ctx)) {
+            val categories = repo.queryCategoriesSync()
+            val habitPrompt = prefs.aiConfig.value.customHabitPrompt
+            slmExecutor.execute {
+                val slm = LocalSlmEngine.parseBillSync(
+                    context = ctx,
+                    source = source,
+                    rawText = rawText,
+                    categories = categories,
+                    customHabitPrompt = habitPrompt
+                )
+                Log.i(
+                    TAG,
+                    "event=slm_infer ok=${slm.ok} isBill=${slm.isBill} type=${slm.recordType} amt=${slm.amountCents} cat=${slm.category} ms=${slm.latencyMs}"
+                )
+
+                val finalAmount = slm.amountCents?.takeIf { it > 0L } ?: amountCents
+                val finalType = if (slm.ok) slm.recordType else match.recordType
+                val finalCategory = if (slm.ok) slm.category else match.category
+                val displayText = if (slm.ok && slm.note.isNotBlank()) {
+                    "${slm.note} · [本地AI ${slm.latencyMs}ms] $rawText"
+                } else {
+                    rawText
+                }
+
+                if (slm.ok && !slm.isBill && !bypassDedup) {
+                    repo.recordRawEventSync(
+                        source = source,
+                        rawText = rawText,
+                        amountCents = finalAmount,
+                        matchedCategory = finalCategory,
+                        confidence = 0.0f,
+                        status = "SLM_IGNORED"
+                    )
+                    return@execute
+                }
+
+                if (finalAmount == null || finalAmount <= 0L) {
+                    if (!bypassDedup) {
+                        repo.recordRawEventSync(
+                            source = source,
+                            rawText = rawText,
+                            amountCents = null,
+                            matchedCategory = finalCategory,
+                            confidence = 0.0f,
+                            status = "NO_AMOUNT"
+                        )
+                    } else if (Settings.canDrawOverlays(ctx)) {
+                        mainHandler.post {
+                            FloatingConfirmService.show(
+                                context = ctx,
+                                source = source,
+                                rawText = displayText,
+                                amountCents = 0L,
+                                type = finalType,
+                                suggestedCategory = finalCategory
+                            )
+                        }
+                    }
+                    return@execute
+                }
+
+                if (Settings.canDrawOverlays(ctx)) {
+                    repo.recordRawEventSync(
+                        source = source,
+                        rawText = rawText,
+                        amountCents = finalAmount,
+                        matchedCategory = finalCategory,
+                        confidence = if (slm.ok) 0.95f else match.confidence,
+                        status = if (slm.ok) "PENDING_OVERLAY_SLM" else "PENDING_OVERLAY"
+                    )
+                    mainHandler.post {
+                        FloatingConfirmService.show(
+                            context = ctx,
+                            source = source,
+                            rawText = displayText,
+                            amountCents = finalAmount,
+                            type = finalType,
+                            suggestedCategory = finalCategory
+                        )
+                    }
+                } else {
+                    val catId = repo.findCategoryIdByNameSync(finalCategory, finalType)
+                    repo.addTransactionSync(
+                        type = finalType,
+                        amountCents = finalAmount,
+                        categoryId = catId,
+                        tags = listOf(sourceToTag(source), if (slm.ok) "本地AI" else "待确认"),
+                        note = slm.note.ifBlank { match.merchant },
+                        source = source
+                    )
+                    repo.recordRawEventSync(
+                        source = source,
+                        rawText = rawText,
+                        amountCents = finalAmount,
+                        matchedCategory = finalCategory,
+                        confidence = if (slm.ok) 0.95f else match.confidence,
+                        status = "AUTO_NO_OVERLAY_PERM"
+                    )
+                    showToast(ctx, "LspLedger 本地 AI 已记录（授予悬浮窗权限可每次弹窗确认）")
+                }
+            }
+            result.putBoolean(KEY_OK, true)
+            result.putString(KEY_STATUS, "SLM_ASYNC_PROCESSING")
             return result
         }
 

@@ -66,10 +66,12 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
 fun RulesAiSection(
     ruleEngine: LocalKotlinRuleEngine,
     aiConfig: AiConfig,
+    localSlmEnabled: Boolean,
     categories: List<CategoryEntity>,
     customRules: List<CustomRuleEntity>,
     rawEvents: List<RawEventItem>,
     correctionLogs: List<CorrectionLogItem>,
+    onToggleLocalSlm: (Boolean) -> Unit,
     onSaveAiConfig: (baseUrl: String, model: String, apiKey: String, habitPrompt: String) -> Unit,
     onAddRule: (CustomRuleEntity) -> Unit,
     onToggleRule: (Long, Boolean) -> Unit,
@@ -132,6 +134,14 @@ fun RulesAiSection(
     }
 
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        // 0. On-Device Small Language Model (Qwen2.5-0.5B via llama.cpp)
+        LocalSlmCard(
+            localSlmEnabled = localSlmEnabled,
+            categories = categories,
+            customHabitPrompt = aiConfig.customHabitPrompt,
+            onToggleLocalSlm = onToggleLocalSlm
+        )
+
         // 1. AI Config Card
         SmallTitle(text = "AI 规则工程师（OpenAI 兼容接口）")
         Card(
