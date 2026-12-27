@@ -36,14 +36,14 @@ data class LocalSlmResult(
  */
 object LocalSlmEngine {
     private const val TAG = "LspLedgerSLM"
-    const val DEFAULT_MODEL_FILENAME = "qwen2.5-0.5b-instruct-q4_k_m.gguf"
-    const val MODEL_DISPLAY_NAME = "Qwen2.5-0.5B-Instruct (Q4_K_M, ~400MB)"
+    const val DEFAULT_MODEL_FILENAME = "qwen2.5-0.5b-instruct-q4_0.gguf"
+    const val MODEL_DISPLAY_NAME = "Qwen2.5-0.5B-Instruct (Q4_0 极速版, ~350MB)"
 
-    // Official Alibaba ModelScope mirror (fast in China) + HF-Mirror fallback
+    // Official Alibaba ModelScope mirror (Q4_0 unlocks Snapdragon 8 Gen 2 ARM KleidiAI i8mm kernels)
     const val PRIMARY_MODEL_URL =
-        "https://modelscope.cn/models/Qwen/Qwen2.5-0.5B-Instruct-GGUF/resolve/master/qwen2.5-0.5b-instruct-q4_k_m.gguf"
+        "https://modelscope.cn/models/Qwen/Qwen2.5-0.5B-Instruct-GGUF/resolve/master/qwen2.5-0.5b-instruct-q4_0.gguf"
     const val BACKUP_MODEL_URL =
-        "https://hf-mirror.com/Qwen/Qwen2.5-0.5B-Instruct-GGUF/resolve/main/qwen2.5-0.5b-instruct-q4_k_m.gguf"
+        "https://hf-mirror.com/Qwen/Qwen2.5-0.5B-Instruct-GGUF/resolve/main/qwen2.5-0.5b-instruct-q4_0.gguf"
 
     private const val MIN_VALID_MODEL_BYTES = 50L * 1024L * 1024L // 50 MB sanity check
     private const val IDLE_UNLOAD_SECONDS = 120L // Auto-free RAM after 2 minutes of inactivity
@@ -128,7 +128,8 @@ object LocalSlmEngine {
 
         val cores = Runtime.getRuntime().availableProcessors()
         val threads = cores.coerceIn(2, 4)
-        return LocalSlmNative.nativeLoadModel(file.absolutePath, 1536, threads)
+        // Compact n_ctx = 512 cuts KV cache RAM by 3x and speeds up initialization
+        return LocalSlmNative.nativeLoadModel(file.absolutePath, 512, threads)
     }
 
     suspend fun downloadModel(
@@ -283,48 +284,121 @@ object LocalSlmEngine {
 
         val cleanRaw = preprocessRawForSlm(rawText)
         val habitLine = if (customHabitPrompt.isNotBlank()) {
-            "\n用户习惯：${customHabitPrompt.trim().take(120)}"
+            "\n偏好：${customHabitPrompt.trim().take(80)}"
         } else {
             ""
         }
 
-        val prompt = buildString {
+        val transferIncomeCat = incomeNames.firstOrNull { it == "转账" || it == "红包" } ?: incomeNames.first()
+        val foodExpenseCat = expenseNames.firstOrNull { it == "餐饮" } ?: expenseNames.first()
+
+        // Static prefix (cached in llama.cpp KV cache across calls -> 10x faster prefill!)
+        val prefix = buildString {
             append("<|im_start|>system\n")
-            append("你是中文记账分类助手。根据支付信息输出一行JSON，不要解释。\n")
-            append("字段：is_bill(布尔), type(EXPENSE或INCOME), amount(数字元), category(必须从候选分类中选), note(<=12字摘要)。\n")
-            append("支出候选：").append(expenseNames.joinToString("/")).append("\n")
-            append("收入候选：").append(incomeNames.joinToString("/")).append("\n")
-            append("判断规则：\n")
-            append("- 付款/消费/扣款/发红包/转出 -> EXPENSE；收到转账/已收款/收红包/到账/退款 -> INCOME。\n")
-            append("- 转账选「转账」，红包选「红包」，餐饮/外卖/咖啡/奶茶选「餐饮」，打车/地铁/加油选「交通」。\n")
-            append("- amount必须严格取自用户输入中的实际金额，严禁编造或照抄示例。")
+            append("记账提取器。只输出一行：类型|金额|分类|商户\n")
+            append("类型：支出、收入、非账单\n")
+            append("支出分类：").append(expenseNames.joinToString("/")).append("\n")
+            append("收入分类：").append(incomeNames.joinToString("/")).append("\n")
+            append("规则：付款/消费/扣款/发红包/转出=支出；收款/到账/收红包/退款=收入；仅待你收款提示=非账单。金额取原文数字。")
             append(habitLine)
             append("<|im_end|>\n")
-            append("<|im_start|>user\n微信转账已收款 | ￥50.00 | 对方:张三<|im_end|>\n")
-            append("<|im_start|>assistant\n{\"is_bill\":true,\"type\":\"INCOME\",\"amount\":50.0,\"category\":\"转账\",\"note\":\"张三转账\"}<|im_end|>\n")
+            append("<|im_start|>user\n微信转账已收款 | ¥50.00 | 对方:张三<|im_end|>\n")
+            append("<|im_start|>assistant\n收入|50.00|").append(transferIncomeCat).append("|张三转账<|im_end|>\n")
             append("<|im_start|>user\n微信支付 | 瑞幸咖啡 付款14.90元<|im_end|>\n")
-            append("<|im_start|>assistant\n{\"is_bill\":true,\"type\":\"EXPENSE\",\"amount\":14.9,\"category\":\"餐饮\",\"note\":\"瑞幸咖啡\"}<|im_end|>\n")
-            append("<|im_start|>user\n微信红包 | 发出红包 20.00元<|im_end|>\n")
-            append("<|im_start|>assistant\n{\"is_bill\":true,\"type\":\"EXPENSE\",\"amount\":20.0,\"category\":\"红包\",\"note\":\"微信红包\"}<|im_end|>\n")
-            append("<|im_start|>user\n").append(cleanRaw).append("<|im_end|>\n")
-            append("<|im_start|>assistant\n{")
+            append("<|im_start|>assistant\n支出|14.90|").append(foodExpenseCat).append("|瑞幸咖啡<|im_end|>\n")
         }
 
-        val rawGen = LocalSlmNative.nativeInfer(prompt, 80)
+        // Dynamic per-bill suffix (~20-40 tokens only!)
+        val suffix = "<|im_start|>user\n$cleanRaw<|im_end|>\n<|im_start|>assistant\n"
+
+        // Boost thread priority briefly so Snapdragon 8 Gen 2 schedules inference on big cores
+        val prevPriority = android.os.Process.getThreadPriority(android.os.Process.myTid())
+        val rawGen = try {
+            android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_URGENT_DISPLAY)
+            LocalSlmNative.nativeInferWithPrefix(prefix, suffix, 28)
+        } finally {
+            runCatching { android.os.Process.setThreadPriority(prevPriority) }
+        }
         resetIdleUnloadTimer()
         val latencyMs = System.currentTimeMillis() - startMs
-        val fullJsonText = "{" + rawGen.trim()
+        val firstLine = rawGen.lineSequence().map { it.trim() }.firstOrNull { it.isNotEmpty() }.orEmpty()
 
-        if (rawGen.isBlank()) {
+        if (firstLine.isBlank()) {
             return LocalSlmResult(
                 ok = false,
                 latencyMs = latencyMs,
-                rawOutput = fullJsonText,
+                rawOutput = rawGen,
                 error = "本地模型未返回结果"
             )
         }
 
-        return parseSlmJson(fullJsonText, expenseNames, incomeNames, latencyMs)
+        return parseCompactPipeOutput(firstLine, expenseNames, incomeNames, latencyMs)
+    }
+
+    private fun parseCompactPipeOutput(
+        line: String,
+        expenseNames: List<String>,
+        incomeNames: List<String>,
+        latencyMs: Long
+    ): LocalSlmResult {
+        // Fallback to JSON parser if model still emitted JSON
+        if (line.startsWith("{")) {
+            return parseSlmJson(line, expenseNames, incomeNames, latencyMs)
+        }
+
+        val parts = line.split('|', '｜').map { it.trim() }
+        if (parts.size < 2) {
+            return LocalSlmResult(
+                ok = false,
+                latencyMs = latencyMs,
+                rawOutput = line,
+                error = "输出格式无法解析: $line"
+            )
+        }
+
+        val typeToken = parts[0].uppercase()
+        if (typeToken.contains("非账单") || typeToken.contains("FALSE") || typeToken.contains("IGNORE")) {
+            return LocalSlmResult(
+                ok = true,
+                isBill = false,
+                latencyMs = latencyMs,
+                rawOutput = line
+            )
+        }
+        val recordType = if (typeToken.contains("收入") || typeToken.contains("INCOME")) {
+            RecordType.INCOME
+        } else {
+            RecordType.EXPENSE
+        }
+
+        val amtStr = parts.getOrNull(1)
+            ?.replace("¥", "")
+            ?.replace("￥", "")
+            ?.replace("元", "")
+            ?.replace(",", "")
+            ?.trim()
+            .orEmpty()
+        val amtDouble = amtStr.toDoubleOrNull() ?: 0.0
+        val amountCents = if (amtDouble > 0.0) (amtDouble * 100.0).roundToLong() else null
+
+        val rawCategory = parts.getOrNull(2).orEmpty().trim()
+        val allowed = if (recordType == RecordType.EXPENSE) expenseNames else incomeNames
+        val matchedCategory = allowed.firstOrNull { it == rawCategory }
+            ?: allowed.firstOrNull { rawCategory.contains(it) || it.contains(rawCategory) }
+            ?: if (recordType == RecordType.EXPENSE) "其他支出" else "其他收入"
+
+        val note = parts.getOrNull(3).orEmpty().trim().take(20)
+
+        return LocalSlmResult(
+            ok = true,
+            isBill = true,
+            recordType = recordType,
+            amountCents = amountCents,
+            category = matchedCategory,
+            note = note,
+            latencyMs = latencyMs,
+            rawOutput = line
+        )
     }
 
     /**

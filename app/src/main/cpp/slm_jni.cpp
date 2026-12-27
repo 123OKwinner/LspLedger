@@ -21,6 +21,10 @@ llama_model* g_model = nullptr;
 llama_context* g_ctx = nullptr;
 std::string g_loaded_path;
 
+// KV Cache prefix state: keeps System Prompt + Few-Shot prefilled across calls
+std::string g_cached_prefix_text;
+int32_t g_cached_prefix_tokens = 0;
+
 void quiet_log_callback(ggml_log_level level, const char* text, void* /*user_data*/) {
     if (level >= GGML_LOG_LEVEL_ERROR) {
         LOGE("%s", text ? text : "");
@@ -37,9 +41,10 @@ void unload_locked() {
         g_model = nullptr;
     }
     g_loaded_path.clear();
+    g_cached_prefix_text.clear();
+    g_cached_prefix_tokens = 0;
 }
 
-// Sanitize UTF-8 before passing to JNI NewStringUTF so partial multi-byte chars never crash JNI.
 std::string sanitize_utf8(const std::string& input) {
     std::string out;
     out.reserve(input.size());
@@ -72,35 +77,33 @@ std::string sanitize_utf8(const std::string& input) {
     return out;
 }
 
-bool has_complete_json_object(const std::string& s) {
-    int depth = 0;
-    bool in_string = false;
-    bool escaped = false;
-    bool saw_open = false;
-    for (char ch : s) {
-        if (in_string) {
-            if (escaped) {
-                escaped = false;
-            } else if (ch == '\\') {
-                escaped = true;
-            } else if (ch == '"') {
-                in_string = false;
-            }
-            continue;
-        }
-        if (ch == '"') {
-            in_string = true;
-        } else if (ch == '{') {
-            depth++;
-            saw_open = true;
-        } else if (ch == '}') {
-            depth--;
-            if (saw_open && depth == 0) {
-                return true;
-            }
+bool decode_tokens(llama_context* ctx, const std::vector<llama_token>& tokens) {
+    const int32_t total = static_cast<int32_t>(tokens.size());
+    const int32_t chunk_size = 512;
+    for (int32_t pos = 0; pos < total; pos += chunk_size) {
+        int32_t n_eval = std::min(chunk_size, total - pos);
+        llama_batch batch = llama_batch_get_one(const_cast<llama_token*>(tokens.data()) + pos, n_eval);
+        if (llama_decode(ctx, batch) != 0) {
+            return false;
         }
     }
-    return false;
+    return true;
+}
+
+std::vector<llama_token> tokenize_text(const llama_vocab* vocab, const std::string& text, bool add_special) {
+    int32_t n = -llama_tokenize(
+        vocab, text.c_str(), static_cast<int32_t>(text.size()),
+        nullptr, 0, add_special, true
+    );
+    if (n <= 0) return {};
+    std::vector<llama_token> tokens(static_cast<size_t>(n));
+    int32_t actual = llama_tokenize(
+        vocab, text.c_str(), static_cast<int32_t>(text.size()),
+        tokens.data(), static_cast<int32_t>(tokens.size()), add_special, true
+    );
+    if (actual <= 0) return {};
+    tokens.resize(static_cast<size_t>(actual));
+    return tokens;
 }
 
 }  // namespace
@@ -156,7 +159,7 @@ Java_com_lspledger_app_engine_LocalSlmNative_nativeLoadModel(
     }
 
     g_loaded_path = modelPath;
-    LOGI("GGUF model loaded successfully (n_ctx=%d, threads=%d)", cparams.n_ctx, cparams.n_threads);
+    LOGI("GGUF model loaded (n_ctx=%d, threads=%d)", cparams.n_ctx, cparams.n_threads);
     return JNI_TRUE;
 }
 
@@ -183,10 +186,11 @@ Java_com_lspledger_app_engine_LocalSlmNative_nativeIsLoaded(
 
 extern "C"
 JNIEXPORT jstring JNICALL
-Java_com_lspledger_app_engine_LocalSlmNative_nativeInfer(
+Java_com_lspledger_app_engine_LocalSlmNative_nativeInferWithPrefix(
     JNIEnv* env,
     jobject /*thiz*/,
-    jstring jPrompt,
+    jstring jPrefix,
+    jstring jSuffix,
     jint maxTokens
 ) {
     std::lock_guard<std::mutex> lock(g_mutex);
@@ -194,72 +198,73 @@ Java_com_lspledger_app_engine_LocalSlmNative_nativeInfer(
         return env->NewStringUTF("");
     }
 
-    const char* promptChars = env->GetStringUTFChars(jPrompt, nullptr);
-    if (!promptChars) return env->NewStringUTF("");
-    std::string prompt(promptChars);
-    env->ReleaseStringUTFChars(jPrompt, promptChars);
+    const char* prefixChars = env->GetStringUTFChars(jPrefix, nullptr);
+    const char* suffixChars = env->GetStringUTFChars(jSuffix, nullptr);
+    if (!prefixChars || !suffixChars) {
+        if (prefixChars) env->ReleaseStringUTFChars(jPrefix, prefixChars);
+        if (suffixChars) env->ReleaseStringUTFChars(jSuffix, suffixChars);
+        return env->NewStringUTF("");
+    }
+    std::string prefix(prefixChars);
+    std::string suffix(suffixChars);
+    env->ReleaseStringUTFChars(jPrefix, prefixChars);
+    env->ReleaseStringUTFChars(jSuffix, suffixChars);
 
     const llama_vocab* vocab = llama_model_get_vocab(g_model);
-    if (!vocab) {
-        return env->NewStringUTF("");
-    }
+    if (!vocab) return env->NewStringUTF("");
 
-    // Clear KV cache for stateless single-shot bill parsing
-    llama_memory_clear(llama_get_memory(g_ctx), false);
-
-    // Tokenize prompt (parse_special=true so Qwen ChatML <|im_start|> tags work natively)
-    int32_t n_prompt = -llama_tokenize(
-        vocab,
-        prompt.c_str(),
-        static_cast<int32_t>(prompt.size()),
-        nullptr,
-        0,
-        true,
-        true
-    );
-    if (n_prompt <= 0) {
-        return env->NewStringUTF("");
-    }
-
+    llama_memory_t mem = llama_get_memory(g_ctx);
     const int32_t n_ctx = static_cast<int32_t>(llama_n_ctx(g_ctx));
-    const int32_t limit_prompt = std::max(64, n_ctx - std::max(32, static_cast<int>(maxTokens)) - 8);
-    std::vector<llama_token> tokens(static_cast<size_t>(n_prompt));
-    int32_t actual = llama_tokenize(
-        vocab,
-        prompt.c_str(),
-        static_cast<int32_t>(prompt.size()),
-        tokens.data(),
-        static_cast<int32_t>(tokens.size()),
-        true,
-        true
-    );
-    if (actual <= 0) {
-        return env->NewStringUTF("");
-    }
-    if (actual > limit_prompt) {
-        actual = limit_prompt;
-        tokens.resize(static_cast<size_t>(actual));
-    }
+    const int32_t n_gen_max = std::max(8, std::min(64, static_cast<int>(maxTokens)));
 
-    // Decode prompt in 512-token chunks
-    const int32_t chunk_size = 512;
-    for (int32_t pos = 0; pos < actual; pos += chunk_size) {
-        int32_t n_eval = std::min(chunk_size, actual - pos);
-        llama_batch batch = llama_batch_get_one(tokens.data() + pos, n_eval);
-        if (llama_decode(g_ctx, batch) != 0) {
-            LOGE("llama_decode failed during prompt prefill");
+    // 1. Reuse KV cache for static system prompt + few-shot prefix (cuts prefill latency by ~10x)
+    if (prefix != g_cached_prefix_text || g_cached_prefix_tokens <= 0) {
+        llama_memory_clear(mem, false);
+        g_cached_prefix_text.clear();
+        g_cached_prefix_tokens = 0;
+
+        auto prefix_tokens = tokenize_text(vocab, prefix, true);
+        int32_t max_prefix = n_ctx - n_gen_max - 96;
+        if (static_cast<int32_t>(prefix_tokens.size()) > max_prefix && max_prefix > 64) {
+            prefix_tokens.resize(static_cast<size_t>(max_prefix));
+        }
+        if (prefix_tokens.empty() || !decode_tokens(g_ctx, prefix_tokens)) {
+            LOGE("Prefix KV prefill failed");
             return env->NewStringUTF("");
         }
+        g_cached_prefix_text = prefix;
+        g_cached_prefix_tokens = static_cast<int32_t>(prefix_tokens.size());
+        LOGI("KV prefix cached: %d tokens", g_cached_prefix_tokens);
+    } else {
+        // Drop only the previous bill's suffix + generated tokens
+        llama_memory_seq_rm(mem, 0, g_cached_prefix_tokens, -1);
     }
 
-    // Deterministic greedy sampler for structured JSON output
+    // 2. Prefill only the short bill suffix (~20-45 tokens)
+    auto suffix_tokens = tokenize_text(vocab, suffix, false);
+    int32_t avail_suffix = n_ctx - g_cached_prefix_tokens - n_gen_max - 4;
+    if (avail_suffix <= 8) {
+        llama_memory_clear(mem, false);
+        g_cached_prefix_text.clear();
+        g_cached_prefix_tokens = 0;
+        return env->NewStringUTF("");
+    }
+    if (static_cast<int32_t>(suffix_tokens.size()) > avail_suffix) {
+        suffix_tokens.resize(static_cast<size_t>(avail_suffix));
+    }
+    if (suffix_tokens.empty() || !decode_tokens(g_ctx, suffix_tokens)) {
+        LOGE("Suffix decode failed");
+        llama_memory_seq_rm(mem, 0, g_cached_prefix_tokens, -1);
+        return env->NewStringUTF("");
+    }
+
+    // 3. Greedy decoding with immediate newline early-stop (~8-14 tokens)
     llama_sampler_chain_params sparams = llama_sampler_chain_default_params();
     llama_sampler* smpl = llama_sampler_chain_init(sparams);
     llama_sampler_chain_add(smpl, llama_sampler_init_greedy());
 
     std::string output;
-    output.reserve(256);
-    const int32_t n_gen_max = std::max(16, std::min(256, static_cast<int>(maxTokens)));
+    output.reserve(64);
 
     for (int32_t i = 0; i < n_gen_max; ++i) {
         llama_token new_token = llama_sampler_sample(smpl, g_ctx, -1);
@@ -273,14 +278,14 @@ Java_com_lspledger_app_engine_LocalSlmNative_nativeInfer(
             output.append(buf, static_cast<size_t>(n));
         }
 
-        // Fast early stop as soon as one complete JSON object is produced
-        if (has_complete_json_object(output)) {
+        // Stop as soon as the single-line pipe output completes
+        if (output.size() >= 4 && output.find('\n') != std::string::npos) {
             break;
         }
 
         llama_batch next_batch = llama_batch_get_one(&new_token, 1);
         if (llama_decode(g_ctx, next_batch) != 0) {
-            LOGE("llama_decode failed during token generation at step %d", i);
+            LOGE("Token generation failed at step %d", i);
             break;
         }
     }
@@ -288,4 +293,18 @@ Java_com_lspledger_app_engine_LocalSlmNative_nativeInfer(
     llama_sampler_free(smpl);
     std::string clean = sanitize_utf8(output);
     return env->NewStringUTF(clean.c_str());
+}
+
+extern "C"
+JNIEXPORT jstring JNICALL
+Java_com_lspledger_app_engine_LocalSlmNative_nativeInfer(
+    JNIEnv* env,
+    jobject thiz,
+    jstring jPrompt,
+    jint maxTokens
+) {
+    jstring empty = env->NewStringUTF("");
+    jstring res = Java_com_lspledger_app_engine_LocalSlmNative_nativeInferWithPrefix(env, thiz, empty, jPrompt, maxTokens);
+    env->DeleteLocalRef(empty);
+    return res;
 }
