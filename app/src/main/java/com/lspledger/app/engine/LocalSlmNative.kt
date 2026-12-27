@@ -23,6 +23,13 @@ object LocalSlmNative {
     }
 
     external fun nativeLoadModel(modelPath: String, nCtx: Int, nThreads: Int): Boolean
+    external fun nativeLoadModelEx(
+        modelPath: String,
+        nCtx: Int,
+        nThreadsDecode: Int,
+        nThreadsBatch: Int,
+        useExtraBufts: Boolean
+    ): Boolean
     external fun nativeUnloadModel()
     external fun nativeIsLoaded(): Boolean
     external fun nativeInfer(prompt: String, maxTokens: Int): String

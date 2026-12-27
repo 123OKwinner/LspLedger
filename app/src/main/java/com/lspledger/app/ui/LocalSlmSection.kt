@@ -31,6 +31,7 @@ import androidx.compose.ui.unit.sp
 import com.lspledger.app.data.LocalAiBackend
 import com.lspledger.app.engine.BgeOnnxEncoder
 import com.lspledger.app.engine.BgeOnlineClassifier
+import com.lspledger.app.engine.DeviceAiProfile
 import com.lspledger.app.engine.LocalSlmEngine
 import com.lspledger.app.engine.LocalSlmNative
 import com.lspledger.app.engine.SlmVariant
@@ -118,25 +119,27 @@ fun LocalSlmCard(
     }
 
     val currentBackendReady = localAiBackend == LocalAiBackend.PLAN_A_BGE || slmAvailable
+    val hwProfile = remember { DeviceAiProfile.detect() }
 
     SmallTitle(text = "第一步 · 选择并启用本地离线 AI")
     Card(modifier = Modifier.fillMaxWidth()) {
         val titleText = when (localAiBackend) {
-            LocalAiBackend.PLAN_A_BGE -> "方案 A · BGE 极速语义（~0.16s 冷启动）"
-            LocalAiBackend.PLAN_B_QWEN_1_5B -> "方案 B · Qwen2.5-1.5B（均衡 · 1.59s）"
-            LocalAiBackend.PLAN_C_QWEN_3B -> "方案 C · Qwen2.5-3B（满血 · 3.26s）"
+            LocalAiBackend.PLAN_A_BGE -> "方案 A · BGE 极速语义"
+            LocalAiBackend.PLAN_B_QWEN_1_5B -> "方案 B · Qwen2.5-1.5B（均衡推荐）"
+            LocalAiBackend.PLAN_C_QWEN_3B -> "方案 C · Qwen2.5-3B（满血准度）"
         }
         val statusSummary = when (localAiBackend) {
             LocalAiBackend.PLAN_A_BGE -> if (bgeAvailable) {
                 String.format(
                     Locale.US,
-                    "已就绪 (%.1f MB) · 已自学习 %d 分类 / %d 条账单 · 冷启动 ~157ms",
+                    "已就绪 (%.1f MB) · 已自学习 %d 分类 / %d 条账单\n硬件加速：%s",
                     bgeSizeMb,
                     bgeTrainedCats,
-                    bgeTrainedSamples
+                    bgeTrainedSamples,
+                    hwProfile.summaryBadge
                 )
             } else {
-                "首次使用请点下方一键下载 (~98 MB)，冷启动极快且支持本地自学习"
+                "首次使用请点下方一键下载 (~98 MB)\n硬件加速：${hwProfile.summaryBadge}"
             }
             LocalAiBackend.PLAN_B_QWEN_1_5B, LocalAiBackend.PLAN_C_QWEN_3B -> buildString {
                 if (!LocalSlmNative.isLibraryLoaded) {
@@ -144,12 +147,14 @@ fun LocalSlmCard(
                 } else if (slmAvailable) {
                     append(String.format(Locale.US, "已就绪 (%.1f MB)", slmSizeMb))
                     append(if (slmInMemory) " · 内存中（空闲2分钟自动释放）" else " · 1.2s 优雅弹窗 + 后台抢跑识别")
+                    append("\n硬件加速：").append(hwProfile.summaryBadge)
                 } else {
                     if (localAiBackend == LocalAiBackend.PLAN_C_QWEN_3B) {
                         append("未下载模型（约 1.85 GB，陌生商户精准归类 + 商户备注）")
                     } else {
                         append("未下载模型（约 935 MB，速度与准度均衡 + 商户备注）")
                     }
+                    append("\n硬件加速：").append(hwProfile.summaryBadge)
                 }
             }
         }

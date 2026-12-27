@@ -110,12 +110,14 @@ std::vector<llama_token> tokenize_text(const llama_vocab* vocab, const std::stri
 
 extern "C"
 JNIEXPORT jboolean JNICALL
-Java_com_lspledger_app_engine_LocalSlmNative_nativeLoadModel(
+Java_com_lspledger_app_engine_LocalSlmNative_nativeLoadModelEx(
     JNIEnv* env,
     jobject /*thiz*/,
     jstring jModelPath,
     jint nCtx,
-    jint nThreads
+    jint nThreadsDecode,
+    jint nThreadsBatch,
+    jboolean useExtraBufts
 ) {
     std::lock_guard<std::mutex> lock(g_mutex);
     if (!g_backend_initialized) {
@@ -136,12 +138,10 @@ Java_com_lspledger_app_engine_LocalSlmNative_nativeLoadModel(
     unload_locked();
 
     llama_model_params mparams = llama_model_default_params();
-    // Skip online KleidiAI RHS weight repacking on cold start -> pure zero-copy mmap (~10-50ms load instead of ~2000ms!)
-    // Huge net win for short single-shot bill classification (~6 output tokens per cold start).
-    mparams.use_extra_bufts = false;
+    mparams.use_extra_bufts = (useExtraBufts == JNI_TRUE);
 
     const int64_t t_load_start = llama_time_us();
-    LOGI("Loading GGUF model (zero-copy mmap, no repack): %s", modelPath.c_str());
+    LOGI("Loading GGUF model (repack=%d): %s", mparams.use_extra_bufts ? 1 : 0, modelPath.c_str());
     g_model = llama_model_load_from_file(modelPath.c_str(), mparams);
     if (!g_model) {
         LOGE("Failed to load GGUF model: %s", modelPath.c_str());
@@ -152,8 +152,8 @@ Java_com_lspledger_app_engine_LocalSlmNative_nativeLoadModel(
     cparams.n_ctx = std::max(384, static_cast<int>(nCtx));
     cparams.n_batch = 512;
     cparams.n_ubatch = 256;
-    cparams.n_threads = std::max(1, static_cast<int>(nThreads));
-    cparams.n_threads_batch = std::max(1, static_cast<int>(nThreads) + 1);
+    cparams.n_threads = std::max(1, static_cast<int>(nThreadsDecode));
+    cparams.n_threads_batch = std::max(1, static_cast<int>(nThreadsBatch));
     cparams.flash_attn_type = LLAMA_FLASH_ATTN_TYPE_ENABLED;
 
     g_ctx = llama_init_from_model(g_model, cparams);
@@ -165,8 +165,23 @@ Java_com_lspledger_app_engine_LocalSlmNative_nativeLoadModel(
 
     g_loaded_path = modelPath;
     const int64_t load_ms = (llama_time_us() - t_load_start) / 1000;
-    LOGI("GGUF model loaded in %lld ms (n_ctx=%d, threads=%d/%d)", (long long) load_ms, cparams.n_ctx, cparams.n_threads, cparams.n_threads_batch);
+    LOGI("GGUF model loaded in %lld ms (n_ctx=%d, threads=%d/%d, repack=%d)",
+         (long long) load_ms, cparams.n_ctx, cparams.n_threads, cparams.n_threads_batch, mparams.use_extra_bufts ? 1 : 0);
     return JNI_TRUE;
+}
+
+extern "C"
+JNIEXPORT jboolean JNICALL
+Java_com_lspledger_app_engine_LocalSlmNative_nativeLoadModel(
+    JNIEnv* env,
+    jobject thiz,
+    jstring jModelPath,
+    jint nCtx,
+    jint nThreads
+) {
+    return Java_com_lspledger_app_engine_LocalSlmNative_nativeLoadModelEx(
+        env, thiz, jModelPath, nCtx, nThreads, nThreads + 1, JNI_FALSE
+    );
 }
 
 extern "C"

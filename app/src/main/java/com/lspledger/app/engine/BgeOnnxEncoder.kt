@@ -106,7 +106,7 @@ object BgeOnnxEncoder {
                 val env = ortEnv ?: OrtEnvironment.getEnvironment().also { ortEnv = it }
                 val optModelFile = File(getBgeDir(context), "bge-base-zh-v1.5-int8.ort.onnx")
                 val opts = OrtSession.SessionOptions().apply {
-                    setIntraOpNumThreads(Runtime.getRuntime().availableProcessors().coerceIn(2, 5))
+                    setIntraOpNumThreads(DeviceAiProfile.detect().bgeThreads)
                     if (optModelFile.exists() && optModelFile.length() > MIN_VALID_ONNX_BYTES) {
                         setOptimizationLevel(OrtSession.SessionOptions.OptLevel.NO_OPT)
                     } else {

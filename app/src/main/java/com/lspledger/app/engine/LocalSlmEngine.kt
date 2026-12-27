@@ -148,10 +148,15 @@ object LocalSlmEngine {
         if (!file.exists() || file.length() < MIN_VALID_MODEL_BYTES) return false
         if (LocalSlmNative.nativeIsLoaded() && loadedVariant == variant) return true
 
-        val cores = Runtime.getRuntime().availableProcessors()
-        val threads = cores.coerceIn(2, 4)
-        // Compact n_ctx = 384 saves KV cache allocation time and RAM
-        val ok = LocalSlmNative.nativeLoadModel(file.absolutePath, 384, threads)
+        val hw = DeviceAiProfile.detect()
+        // Compact n_ctx = 384 + zero-copy mmap + SoC-adaptive decode/prefill big-core threads
+        val ok = LocalSlmNative.nativeLoadModelEx(
+            file.absolutePath,
+            384,
+            hw.slmDecodeThreads,
+            hw.slmPrefillThreads,
+            false
+        )
         loadedVariant = if (ok) variant else null
         return ok
     }
