@@ -151,6 +151,7 @@ class FloatingConfirmService : Service() {
         var userToggledType = false
         var userEditedAmount = false
         var programmaticAmountSet = false
+        var aiExtractedNote: String? = null
 
         val isDark = (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) ==
             Configuration.UI_MODE_NIGHT_YES
@@ -471,6 +472,7 @@ class FloatingConfirmService : Service() {
                     programmaticAmountSet = false
                 }
                 if (slm.note.isNotBlank()) {
+                    aiExtractedNote = slm.note
                     summaryView.text = "${slm.note} · [AI ${slm.latencyMs}ms]"
                 }
                 localAiBtn.text = if (isAuto) {
@@ -583,12 +585,14 @@ class FloatingConfirmService : Service() {
                 val cat = selectedCategory
                 val chosenName = cat?.name ?: suggestedCategory
                 val catId = cat?.id ?: repo.findCategoryIdByNameSync(suggestedCategory, currentType)
+                val finalNote = aiExtractedNote?.takeIf { it.isNotBlank() }
+                    ?: rawText.substringBefore(" · [").replace(Regex("\\[WCDB [^\\]]+\\]\\s*"), "").replace("\n", " ").trim().take(48)
                 val txId = repo.addTransactionSync(
                     type = currentType,
                     amountCents = finalCents,
                     categoryId = catId,
                     tags = listOf(formatSourceLabel(source)),
-                    note = rawText.replace("\n", " ").take(48),
+                    note = finalNote,
                     source = source
                 )
                 if (chosenName != suggestedCategory || currentType != initialType) {

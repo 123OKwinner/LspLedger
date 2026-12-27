@@ -341,25 +341,25 @@ object LocalSlmEngine {
 
         // Static prefix (persisted as disk KV snapshot -> 0 extra cold-start prefill cost!)
         // 1. First-person perspective: "你是手机主人，收款方是收你钱的商家，属于支出"
-        // 2. Ultra-short 3-field output (类型|金额|分类 = ~5-6 tokens -> 65% faster generation!)
+        // 2. Concise 4-field output (类型|金额|分类|简短商户备注, note capped at 2-6 chars -> minimal token overhead)
         val prefix = buildString {
             append("<|im_start|>system\n")
             append("你是手机主人的记账助手，以付款/收款当事人视角判断：微信支付凭证里的「收款方」是收你钱的商家，属于支出。\n")
-            append("只输出一行：类型|金额|分类\n")
-            append("类型：支出、收入、非账单\n")
+            append("只输出一行：类型|金额|分类|备注\n")
+            append("类型：支出、收入、非账单；备注只写2到6字商户名或对象（如瑞幸咖啡、张三转账）。\n")
             append("支出分类：").append(expenseNames.joinToString("/")).append("\n")
             append("收入分类：").append(incomeNames.joinToString("/")).append("\n")
             append("提示：电影音乐会员=娱乐，水电燃气物业=居住，药房医院=医疗，书课专栏=学习，单车加油打车=交通，网购超市服装=购物。分类必须原样选上方名称。")
             append(habitLine)
             append("<|im_end|>\n")
             append("<|im_start|>user\n[收入] 微信转账已收款 | ¥50.00 | 对方:李四<|im_end|>\n")
-            append("<|im_start|>assistant\n").append(thinkSkip).append("收入|50.00|").append(inTransferCat).append("<|im_end|>\n")
+            append("<|im_start|>assistant\n").append(thinkSkip).append("收入|50.00|").append(inTransferCat).append("|李四转账<|im_end|>\n")
             append("<|im_start|>user\n[支出] 微信支付 | 拼多多 支付29.90元<|im_end|>\n")
-            append("<|im_start|>assistant\n").append(thinkSkip).append("支出|29.90|").append(shopCat).append("<|im_end|>\n")
+            append("<|im_start|>assistant\n").append(thinkSkip).append("支出|29.90|").append(shopCat).append("|拼多多<|im_end|>\n")
             append("<|im_start|>user\n[支出] 微信支付 | 淘票票 购票45.00元<|im_end|>\n")
-            append("<|im_start|>assistant\n").append(thinkSkip).append("支出|45.00|").append(funCat).append("<|im_end|>\n")
+            append("<|im_start|>assistant\n").append(thinkSkip).append("支出|45.00|").append(funCat).append("|淘票票<|im_end|>\n")
             append("<|im_start|>user\n[支出] 微信转账转出 | ¥200.00 | 对方:张三<|im_end|>\n")
-            append("<|im_start|>assistant\n").append(thinkSkip).append("支出|200.00|").append(outTransferCat).append("<|im_end|>\n")
+            append("<|im_start|>assistant\n").append(thinkSkip).append("支出|200.00|").append(outTransferCat).append("|张三转账<|im_end|>\n")
         }
 
         // Dynamic per-bill suffix (~20-40 tokens only!)
@@ -368,7 +368,7 @@ object LocalSlmEngine {
         } else {
             "<|im_start|>user\n$dirHint$cleanRaw<|im_end|>\n<|im_start|>assistant\n$thinkSkip"
         }
-        val maxGenTokens = if (variant.enableThinking) 220 else 14
+        val maxGenTokens = if (variant.enableThinking) 220 else 22
 
         // Disk-persisted KV cache snapshot path keyed by (variant + prefix hash)
         val kvDir = File(getModelsDir(context), "kvcache").apply { if (!exists()) mkdirs() }
