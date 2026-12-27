@@ -113,6 +113,43 @@ object AppLogStore {
         return header + readRecentLines(context, limit)
     }
 
+    fun exportSanitizedFeedbackJson(context: Context, limit: Int = 200): String {
+        val prefs = AppPreferences(context)
+        val xposed = LspLedgerApp.xposedStatus.value
+        val sdf = SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US)
+        val lines = synchronized(lock) {
+            try {
+                val file = File(context.applicationContext.filesDir, FILENAME)
+                if (!file.exists()) {
+                    emptyList()
+                } else {
+                    file.readLines(Charsets.UTF_8)
+                        .takeLast(limit)
+                        .asReversed()
+                        .map { sanitize(it, redactAmounts = true) }
+                }
+            } catch (_: Throwable) {
+                emptyList()
+            }
+        }
+        val arr = org.json.JSONArray()
+        lines.forEach { arr.put(it) }
+        val root = org.json.JSONObject().apply {
+            put("exportedAt", sdf.format(Date()))
+            put("appVersion", "${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})")
+            put("device", "${Build.BRAND} ${Build.MODEL}")
+            put("androidVersion", "Android ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT})")
+            put("lsposedActive", xposed.active)
+            put("lsposedScopeCount", xposed.scopeCount)
+            put("aiBackend", prefs.getLocalAiBackend().label)
+            put("autoRecordToastOnly", prefs.isAutoRecordToastOnly())
+            put("webDavInterval", prefs.getWebDavSyncInterval().label)
+            put("logCount", lines.size)
+            put("logs", arr)
+        }
+        return root.toString(2)
+    }
+
     fun clear(context: Context) {
         synchronized(lock) {
             runCatching { File(context.applicationContext.filesDir, FILENAME).delete() }

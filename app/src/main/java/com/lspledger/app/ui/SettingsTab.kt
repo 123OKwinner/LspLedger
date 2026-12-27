@@ -4,6 +4,8 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -15,7 +17,13 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.ui.text.font.FontFamily
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -205,8 +213,30 @@ fun SettingsPage(
             item(key = "diag_log_title") { SmallTitle(text = "五 · 诊断日志与反馈") }
             item(key = "diag_log_card") {
                 val logCtx = LocalContext.current
+                val logScope = rememberCoroutineScope()
                 var showLogs by remember { mutableStateOf(false) }
                 var logText by remember { mutableStateOf("") }
+                val logScrollState = rememberScrollState()
+                val exportDiagJsonLauncher = rememberLauncherForActivityResult(
+                    contract = ActivityResultContracts.CreateDocument("application/json")
+                ) { uri ->
+                    if (uri == null) return@rememberLauncherForActivityResult
+                    logScope.launch {
+                        val ok = withContext(Dispatchers.IO) {
+                            runCatching {
+                                val json = AppLogStore.exportSanitizedFeedbackJson(logCtx)
+                                logCtx.contentResolver.openOutputStream(uri)?.use { out ->
+                                    out.write(json.toByteArray(Charsets.UTF_8))
+                                } ?: error("无法写入文件")
+                            }
+                        }
+                        Toast.makeText(
+                            logCtx,
+                            if (ok.isSuccess) "已导出脱敏诊断日志 (.json)" else "导出失败：${ok.exceptionOrNull()?.message}",
+                            Toast.LENGTH_SHORT
+                        ).show()
+                    }
+                }
                 Card(modifier = Modifier.fillMaxWidth()) {
                     BasicComponent(
                         title = "查看与导出脱敏诊断日志",
@@ -228,14 +258,17 @@ fun SettingsPage(
                             Box(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .height(200.dp)
+                                    .height(240.dp)
                                     .clip(RoundedCornerShape(12.dp))
                                     .background(MiuixTheme.colorScheme.surfaceVariant)
+                                    .verticalScroll(logScrollState)
                                     .padding(10.dp)
                             ) {
                                 Text(
                                     text = logText.ifBlank { "暂无运行日志" },
                                     fontSize = 11.sp,
+                                    lineHeight = 16.sp,
+                                    fontFamily = FontFamily.Monospace,
                                     color = MiuixTheme.colorScheme.onSurface
                                 )
                             }
@@ -245,21 +278,30 @@ fun SettingsPage(
                             ) {
                                 Button(
                                     onClick = {
-                                        logText = AppLogStore.exportSanitizedFeedbackReport(logCtx)
-                                        val cm = logCtx.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                                        cm.setPrimaryClip(ClipData.newPlainText("LspLedgerSanitizedLog", logText))
-                                        Toast.makeText(logCtx, "已复制脱敏诊断报告（已隐藏敏感隐私信息）", Toast.LENGTH_SHORT).show()
+                                        val ts = SimpleDateFormat("yyyyMMdd_HHmm", Locale.getDefault()).format(Date())
+                                        exportDiagJsonLauncher.launch("LspLedger_diag_$ts.json")
                                     },
                                     modifier = Modifier.weight(1f)
                                 ) {
-                                    Text(text = "复制脱敏报告", fontSize = 13.sp)
+                                    Text(text = "导出 JSON", fontSize = 13.sp)
+                                }
+                                Button(
+                                    onClick = {
+                                        logText = AppLogStore.exportSanitizedFeedbackReport(logCtx)
+                                        val cm = logCtx.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                                        cm.setPrimaryClip(ClipData.newPlainText("LspLedgerSanitizedLog", logText))
+                                        Toast.makeText(logCtx, "已复制脱敏诊断报告", Toast.LENGTH_SHORT).show()
+                                    },
+                                    modifier = Modifier.weight(1f)
+                                ) {
+                                    Text(text = "复制报告", fontSize = 13.sp)
                                 }
                                 Button(
                                     onClick = {
                                         AppLogStore.clear(logCtx)
                                         logText = "日志已清空"
                                     },
-                                    modifier = Modifier.weight(0.7f)
+                                    modifier = Modifier.weight(0.65f)
                                 ) {
                                     Text(text = "清空", fontSize = 13.sp)
                                 }
