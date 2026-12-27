@@ -79,4 +79,7 @@ dependencies {
     compileOnly(libs.libxposed.api)
     implementation(libs.libxposed.service)
     implementation(libs.dexkit)
+
+    // Lightweight pure-Java reader for legacy .xls (OLE2 BIFF8, e.g. Yimu Accounting exports)
+    implementation("net.sourceforge.jexcelapi:jxl:2.6.12")
 }

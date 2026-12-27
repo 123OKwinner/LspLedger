@@ -70,16 +70,24 @@ object BillTransferManager {
         val isZipXlsx = rawBytes.size >= 4 &&
             rawBytes[0] == 0x50.toByte() &&
             rawBytes[1] == 0x4B.toByte()
+        val isOle2Xls = rawBytes.size >= 8 &&
+            rawBytes[0] == 0xD0.toByte() &&
+            rawBytes[1] == 0xCF.toByte() &&
+            rawBytes[2] == 0x11.toByte() &&
+            rawBytes[3] == 0xE0.toByte()
+        val isExcel = isZipXlsx || isOle2Xls
 
-        val rows: List<List<String>> = if (isZipXlsx) {
-            parseXlsxFirstSheetRows(rawBytes)
-        } else {
-            val text = decodeBestEffort(rawBytes)
-            text.lineSequence()
-                .map { it.trim() }
-                .filter { it.isNotEmpty() }
-                .map { splitCsvLine(it) }
-                .toList()
+        val rows: List<List<String>> = when {
+            isZipXlsx -> parseXlsxFirstSheetRows(rawBytes)
+            isOle2Xls -> parseLegacyXlsFirstSheetRows(rawBytes)
+            else -> {
+                val text = decodeBestEffort(rawBytes)
+                text.lineSequence()
+                    .map { it.trim() }
+                    .filter { it.isNotEmpty() }
+                    .map { splitCsvLine(it) }
+                    .toList()
+            }
         }
 
         if (rows.isEmpty()) return ImportSummary(0, 0, "空文件")
@@ -91,7 +99,7 @@ object BillTransferManager {
                 (joined.contains("时间") && joined.contains("金额") && (joined.contains("分类") || joined.contains("类别")))
         }
         if (headerIndex < 0) {
-            return ImportSummary(0, rows.size, if (isZipXlsx) "未识别的 Excel 表头" else "未识别的 CSV 表头")
+            return ImportSummary(0, rows.size, if (isExcel) "未识别的 Excel 表头" else "未识别的 CSV 表头")
         }
 
         val headerCols = rows[headerIndex].map { it.trim().removePrefix("\uFEFF") }
@@ -99,10 +107,10 @@ object BillTransferManager {
         val isWeChat = headerCols.any { it.contains("交易对方") } && headerCols.any { it.contains("金额(元)") }
         val isAlipay = headerCols.any { it.contains("交易分类") } && headerCols.any { it.contains("商品说明") }
         val formatName = when {
-            isYimu -> if (isZipXlsx) "一木记账 Excel" else "一木记账 CSV"
+            isYimu -> if (isExcel) "一木记账 Excel" else "一木记账 CSV"
             isWeChat -> "微信官方账单"
             isAlipay -> "支付宝官方账单"
-            else -> if (isZipXlsx) "通用 Excel 账单" else "通用/钱迹 CSV"
+            else -> if (isExcel) "通用 Excel 账单" else "通用/钱迹 CSV"
         }
 
         val idxTime = headerCols.indexOfFirst { it.contains("时间") || it == "日期" }
@@ -275,6 +283,41 @@ object BillTransferManager {
         name.contains("红") -> "redeem"
         name.contains("转") -> "swap_horiz"
         else -> "category"
+    }
+
+    /**
+     * Pure-Java legacy .xls (OLE2 BIFF8, Excel 97-2003) first-sheet reader via JExcelAPI.
+     * Used by Yimu Accounting and several Chinese banking/accounting exports.
+     */
+    private fun parseLegacyXlsFirstSheetRows(xlsBytes: ByteArray): List<List<String>> {
+        val rows = mutableListOf<List<String>>()
+        val settings = jxl.WorkbookSettings().apply {
+            setSuppressWarnings(true)
+        }
+        val workbook = jxl.Workbook.getWorkbook(ByteArrayInputStream(xlsBytes), settings)
+        try {
+            if (workbook.numberOfSheets <= 0) return emptyList()
+            val sheet = workbook.getSheet(0)
+            val dateFmt = SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.getDefault())
+            for (r in 0 until sheet.rows) {
+                val cols = ArrayList<String>(sheet.columns)
+                var hasText = false
+                for (c in 0 until sheet.columns) {
+                    val cell = sheet.getCell(c, r)
+                    val value = when (cell) {
+                        is jxl.DateCell -> dateFmt.format(cell.date)
+                        is jxl.NumberCell -> cell.value.toString()
+                        else -> cell.contents ?: ""
+                    }.trim()
+                    if (value.isNotEmpty()) hasText = true
+                    cols.add(value)
+                }
+                if (hasText) rows.add(cols)
+            }
+        } finally {
+            workbook.close()
+        }
+        return rows
     }
 
     /**
