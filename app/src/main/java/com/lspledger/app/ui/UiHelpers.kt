@@ -10,11 +10,14 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -245,4 +248,87 @@ fun MiuixSegmentedSwitch(
             }
         }
     }
+}
+
+/**
+ * Unified Liquid Glass pill / chip / badge / action button matching the floating nav bar & segmented switches:
+ * - Rounded 999.dp capsule with translucent glass sheen & top-lit specular rim
+ * - Optional Q-bouncy selection scale + subtle haptic feedback when clickable
+ */
+@Composable
+fun LiquidGlassPill(
+    modifier: Modifier = Modifier,
+    accentColor: Color = MiuixTheme.colorScheme.primary,
+    selected: Boolean = false,
+    enabled: Boolean = true,
+    contentPadding: PaddingValues = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+    onClick: (() -> Unit)? = null,
+    content: @Composable RowScope.() -> Unit
+) {
+    val isDark = isSystemInDarkTheme()
+    val haptic = LocalHapticFeedback.current
+    val scale by animateFloatAsState(
+        targetValue = if (selected) 1.03f else 1.0f,
+        animationSpec = spring(dampingRatio = 0.50f, stiffness = 420f),
+        label = "glass_pill_scale"
+    )
+    val fillBrush = Brush.verticalGradient(
+        colors = if (selected) {
+            if (isDark) {
+                listOf(accentColor.copy(alpha = 0.30f), accentColor.copy(alpha = 0.14f))
+            } else {
+                listOf(Color.White.copy(alpha = 0.88f), accentColor.copy(alpha = 0.18f))
+            }
+        } else {
+            if (isDark) {
+                listOf(accentColor.copy(alpha = 0.16f), accentColor.copy(alpha = 0.08f))
+            } else {
+                listOf(Color.White.copy(alpha = 0.72f), accentColor.copy(alpha = 0.10f))
+            }
+        }
+    )
+    val rimBrush = Brush.verticalGradient(
+        colors = if (selected) {
+            if (isDark) {
+                listOf(Color.White.copy(alpha = 0.36f), accentColor.copy(alpha = 0.35f))
+            } else {
+                listOf(Color.White.copy(alpha = 0.96f), accentColor.copy(alpha = 0.42f))
+            }
+        } else {
+            if (isDark) {
+                listOf(Color.White.copy(alpha = 0.22f), Color.White.copy(alpha = 0.06f))
+            } else {
+                listOf(Color.White.copy(alpha = 0.88f), accentColor.copy(alpha = 0.18f))
+            }
+        }
+    )
+
+    val clickMod = if (onClick != null) {
+        Modifier.clickable(
+            enabled = enabled,
+            interactionSource = remember { MutableInteractionSource() },
+            indication = null
+        ) {
+            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+            onClick()
+        }
+    } else {
+        Modifier
+    }
+
+    Row(
+        modifier = modifier
+            .graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+            }
+            .clip(RoundedCornerShape(999.dp))
+            .background(fillBrush)
+            .border(width = if (selected) 1.dp else 0.8.dp, brush = rimBrush, shape = RoundedCornerShape(999.dp))
+            .then(clickMod)
+            .padding(contentPadding),
+        horizontalArrangement = Arrangement.spacedBy(5.dp, Alignment.CenterHorizontally),
+        verticalAlignment = Alignment.CenterVertically,
+        content = content
+    )
 }

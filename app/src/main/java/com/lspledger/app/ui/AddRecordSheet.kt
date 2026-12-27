@@ -219,18 +219,11 @@ fun AddRecordOverlay(
                                 animationSpec = tween(durationMillis = 180, easing = FastOutSlowInEasing),
                                 label = "cat_border_${cat.id}"
                             )
-                            Row(
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(12.dp))
-                                    .background(chipBg)
-                                    .border(
-                                        width = 1.5.dp,
-                                        color = chipBorder,
-                                        shape = RoundedCornerShape(12.dp)
-                                    )
-                                    .clickable { selectedCategoryId = cat.id }
-                                    .padding(horizontal = 12.dp, vertical = 8.dp),
-                                verticalAlignment = Alignment.CenterVertically
+                            LiquidGlassPill(
+                                accentColor = catColor,
+                                selected = selected,
+                                contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                                onClick = { selectedCategoryId = cat.id }
                             ) {
                                 Icon(
                                     imageVector = CategoryIcons.resolve(cat.iconKey, cat.name),
@@ -238,11 +231,11 @@ fun AddRecordOverlay(
                                     tint = catColor,
                                     modifier = Modifier.size(16.dp)
                                 )
-                                Spacer(modifier = Modifier.width(6.dp))
                                 Text(
                                     text = cat.name,
                                     fontSize = 13.sp,
-                                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal
+                                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                                    color = if (selected) catColor else MiuixTheme.colorScheme.onSurface
                                 )
                             }
                         }
@@ -269,22 +262,22 @@ fun AddRecordOverlay(
                         verticalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
                         quickTags.forEach { tag ->
-                            Box(
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(12.dp))
-                                    .background(MiuixTheme.colorScheme.surfaceVariant)
-                                    .clickable {
-                                        val existing = tagsText.split(",").map { it.trim() }.filter { it.isNotEmpty() }
-                                        if (tag !in existing) {
-                                            tagsText = (existing + tag).joinToString(", ")
-                                        }
+                            val isSelected = tagsText.split(",").map { it.trim() }.contains(tag)
+                            LiquidGlassPill(
+                                accentColor = MiuixTheme.colorScheme.primary,
+                                selected = isSelected,
+                                contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 10.dp, vertical = 5.dp),
+                                onClick = {
+                                    val existing = tagsText.split(",").map { it.trim() }.filter { it.isNotEmpty() }
+                                    if (tag !in existing) {
+                                        tagsText = (existing + tag).joinToString(", ")
                                     }
-                                    .padding(horizontal = 10.dp, vertical = 4.dp)
+                                }
                             ) {
                                 Text(
                                     text = "+ $tag",
                                     fontSize = 12.sp,
-                                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary
+                                    color = if (isSelected) MiuixTheme.colorScheme.primary else MiuixTheme.colorScheme.onSurfaceVariantSummary
                                 )
                             }
                         }

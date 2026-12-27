@@ -188,22 +188,22 @@ fun RulesAiSection(
         ) {
             SmallTitle(text = "第三步 · 最近捕获的支付事件 (${rawEvents.size})")
             if (rawEvents.isNotEmpty()) {
-                Box(
-                    modifier = Modifier
-                        .padding(end = 12.dp)
-                        .clip(RoundedCornerShape(10.dp))
-                        .background(MiuixTheme.colorScheme.primary.copy(alpha = 0.12f))
-                        .clickable(enabled = !exportingEvents) {
-                            val ts = SimpleDateFormat("yyyyMMdd_HHmm", Locale.getDefault()).format(Date())
-                            exportEventsLauncher.launch("LspLedger_events_$ts.json")
-                        }
-                        .padding(horizontal = 12.dp, vertical = 6.dp)
+                LiquidGlassPill(
+                    modifier = Modifier.padding(end = 12.dp),
+                    accentColor = LedgerColors.IncomeGreen,
+                    selected = true,
+                    enabled = !exportingEvents,
+                    contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                    onClick = {
+                        val ts = SimpleDateFormat("yyyyMMdd_HHmm", Locale.getDefault()).format(Date())
+                        exportEventsLauncher.launch("LspLedger_events_$ts.json")
+                    }
                 ) {
                     Text(
                         text = if (exportingEvents) "导出中..." else "一键导出 (.json)",
                         fontSize = 12.sp,
                         fontWeight = FontWeight.SemiBold,
-                        color = MiuixTheme.colorScheme.primary
+                        color = LedgerColors.IncomeGreen
                     )
                 }
             }

@@ -315,46 +315,45 @@ fun LocalSlmCard(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        Box(
-                            modifier = Modifier
-                                .weight(1f)
-                                .clip(RoundedCornerShape(12.dp))
-                                .background(MiuixTheme.colorScheme.surfaceVariant)
-                                .clickable(enabled = !bgeTraining) {
-                                    scope.launch {
-                                        if (bgeInMemory) {
-                                            withContext(Dispatchers.IO) { BgeOnnxEncoder.unloadModel() }
-                                            refreshStatus()
-                                            Toast.makeText(context, "已释放内存", Toast.LENGTH_SHORT).show()
-                                        } else {
-                                            Toast.makeText(context, "正在加载模型...", Toast.LENGTH_SHORT).show()
-                                            val ok = withContext(Dispatchers.IO) { BgeOnnxEncoder.ensureLoadedSync(context) }
-                                            refreshStatus()
-                                            Toast.makeText(context, if (ok) "模型已加载" else "加载失败", Toast.LENGTH_SHORT).show()
-                                        }
+                        LiquidGlassPill(
+                            modifier = Modifier.weight(1f),
+                            accentColor = LedgerColors.IncomeGreen,
+                            selected = bgeInMemory,
+                            enabled = !bgeTraining,
+                            contentPadding = androidx.compose.foundation.layout.PaddingValues(vertical = 10.dp),
+                            onClick = {
+                                scope.launch {
+                                    if (bgeInMemory) {
+                                        withContext(Dispatchers.IO) { BgeOnnxEncoder.unloadModel() }
+                                        refreshStatus()
+                                        Toast.makeText(context, "已释放内存", Toast.LENGTH_SHORT).show()
+                                    } else {
+                                        Toast.makeText(context, "正在加载模型...", Toast.LENGTH_SHORT).show()
+                                        val ok = withContext(Dispatchers.IO) { BgeOnnxEncoder.ensureLoadedSync(context) }
+                                        refreshStatus()
+                                        Toast.makeText(context, if (ok) "模型已加载" else "加载失败", Toast.LENGTH_SHORT).show()
                                     }
                                 }
-                                .padding(vertical = 10.dp),
-                            contentAlignment = Alignment.Center
+                            }
                         ) {
                             Text(
                                 text = if (bgeInMemory) "释放内存" else "加载模型",
                                 fontSize = 13.sp,
-                                fontWeight = FontWeight.Medium
+                                fontWeight = FontWeight.Medium,
+                                color = if (bgeInMemory) LedgerColors.IncomeGreen else MiuixTheme.colorScheme.onSurface
                             )
                         }
-                        Box(
-                            modifier = Modifier
-                                .weight(1f)
-                                .clip(RoundedCornerShape(12.dp))
-                                .background(LedgerColors.ExpenseRed.copy(alpha = 0.12f))
-                                .clickable(enabled = !bgeTraining) {
-                                    BgeOnnxEncoder.deleteModel(context)
-                                    refreshStatus()
-                                    Toast.makeText(context, "已删除方案 A 模型", Toast.LENGTH_SHORT).show()
-                                }
-                                .padding(vertical = 10.dp),
-                            contentAlignment = Alignment.Center
+                        LiquidGlassPill(
+                            modifier = Modifier.weight(1f),
+                            accentColor = LedgerColors.ExpenseRed,
+                            selected = false,
+                            enabled = !bgeTraining,
+                            contentPadding = androidx.compose.foundation.layout.PaddingValues(vertical = 10.dp),
+                            onClick = {
+                                BgeOnnxEncoder.deleteModel(context)
+                                refreshStatus()
+                                Toast.makeText(context, "已删除方案 A 模型", Toast.LENGTH_SHORT).show()
+                            }
                         ) {
                             Text(
                                 text = "删除模型",
@@ -455,54 +454,51 @@ fun LocalSlmCard(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        Box(
-                            modifier = Modifier
-                                .weight(1f)
-                                .clip(RoundedCornerShape(12.dp))
-                                .background(MiuixTheme.colorScheme.surfaceVariant)
-                                .clickable {
-                                    val targetVariant = activeSlmVariant
-                                    scope.launch {
-                                        if (slmInMemory) {
-                                            withContext(Dispatchers.IO) { LocalSlmEngine.unloadModel() }
-                                            refreshStatus(targetVariant)
-                                            Toast.makeText(context, "已从内存卸载模型", Toast.LENGTH_SHORT).show()
-                                        } else {
-                                            Toast.makeText(context, "正在加载模型...", Toast.LENGTH_SHORT).show()
-                                            val ok = withContext(Dispatchers.IO) {
-                                                LocalSlmEngine.ensureLoadedSync(context, targetVariant)
-                                            }
-                                            refreshStatus(targetVariant)
-                                            Toast.makeText(
-                                                context,
-                                                if (ok) "模型已加载" else "加载失败",
-                                                Toast.LENGTH_SHORT
-                                            ).show()
+                        LiquidGlassPill(
+                            modifier = Modifier.weight(1f),
+                            accentColor = LedgerColors.IncomeGreen,
+                            selected = slmInMemory,
+                            contentPadding = androidx.compose.foundation.layout.PaddingValues(vertical = 10.dp),
+                            onClick = {
+                                val targetVariant = activeSlmVariant
+                                scope.launch {
+                                    if (slmInMemory) {
+                                        withContext(Dispatchers.IO) { LocalSlmEngine.unloadModel() }
+                                        refreshStatus(targetVariant)
+                                        Toast.makeText(context, "已从内存卸载模型", Toast.LENGTH_SHORT).show()
+                                    } else {
+                                        Toast.makeText(context, "正在加载模型...", Toast.LENGTH_SHORT).show()
+                                        val ok = withContext(Dispatchers.IO) {
+                                            LocalSlmEngine.ensureLoadedSync(context, targetVariant)
                                         }
+                                        refreshStatus(targetVariant)
+                                        Toast.makeText(
+                                            context,
+                                            if (ok) "模型已加载" else "加载失败",
+                                            Toast.LENGTH_SHORT
+                                        ).show()
                                     }
                                 }
-                                .padding(vertical = 10.dp),
-                            contentAlignment = Alignment.Center
+                            }
                         ) {
                             Text(
                                 text = if (slmInMemory) "释放内存" else "加载模型",
                                 fontSize = 13.sp,
-                                fontWeight = FontWeight.Medium
+                                fontWeight = FontWeight.Medium,
+                                color = if (slmInMemory) LedgerColors.IncomeGreen else MiuixTheme.colorScheme.onSurface
                             )
                         }
 
-                        Box(
-                            modifier = Modifier
-                                .weight(1f)
-                                .clip(RoundedCornerShape(12.dp))
-                                .background(LedgerColors.ExpenseRed.copy(alpha = 0.12f))
-                                .clickable {
-                                    LocalSlmEngine.deleteModel(context, activeSlmVariant)
-                                    refreshStatus(activeSlmVariant)
-                                    Toast.makeText(context, "已删除${planShortName}模型", Toast.LENGTH_SHORT).show()
-                                }
-                                .padding(vertical = 10.dp),
-                            contentAlignment = Alignment.Center
+                        LiquidGlassPill(
+                            modifier = Modifier.weight(1f),
+                            accentColor = LedgerColors.ExpenseRed,
+                            selected = false,
+                            contentPadding = androidx.compose.foundation.layout.PaddingValues(vertical = 10.dp),
+                            onClick = {
+                                LocalSlmEngine.deleteModel(context, activeSlmVariant)
+                                refreshStatus(activeSlmVariant)
+                                Toast.makeText(context, "已删除${planShortName}模型", Toast.LENGTH_SHORT).show()
+                            }
                         ) {
                             Text(
                                 text = "删除模型",

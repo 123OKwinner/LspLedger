@@ -267,18 +267,61 @@ private fun LspLedgerRootScreen() {
                     ),
                     exit = fadeOut(tween(140)) + scaleOut(targetScale = 0.85f)
                 ) {
-                    FloatingActionButton(
-                        onClick = {
-                            editingItem = null
-                            lastSheetItem = null
-                            sheetSessionKey++
-                            showAddSheet = true
-                        }
+                    val isDarkFab = isSystemInDarkTheme()
+                    val fabHaptic = LocalHapticFeedback.current
+                    val fabTint = if (isDarkFab) {
+                        MiuixTheme.colorScheme.primary.copy(alpha = 0.68f)
+                    } else {
+                        MiuixTheme.colorScheme.primary.copy(alpha = 0.78f)
+                    }
+                    val fabRim = Brush.verticalGradient(
+                        colors = listOf(
+                            Color.White.copy(alpha = if (isDarkFab) 0.45f else 0.80f),
+                            MiuixTheme.colorScheme.primary.copy(alpha = 0.35f)
+                        )
+                    )
+                    Box(
+                        modifier = Modifier
+                            .size(56.dp)
+                            .shadow(
+                                elevation = 14.dp,
+                                shape = RoundedCornerShape(999.dp),
+                                ambientColor = MiuixTheme.colorScheme.primary.copy(alpha = 0.30f),
+                                spotColor = MiuixTheme.colorScheme.primary.copy(alpha = 0.38f)
+                            )
+                            .clip(RoundedCornerShape(999.dp))
+                            .hazeEffect(
+                                state = hazeState,
+                                style = HazeStyle(
+                                    backgroundColor = fabTint,
+                                    tint = HazeTint(fabTint),
+                                    blurRadius = 18.dp,
+                                    noiseFactor = 0.02f
+                                )
+                            )
+                            .background(
+                                Brush.verticalGradient(
+                                    listOf(Color.White.copy(alpha = 0.24f), Color.Transparent)
+                                )
+                            )
+                            .border(width = 1.dp, brush = fabRim, shape = RoundedCornerShape(999.dp))
+                            .clickable(
+                                interactionSource = remember { MutableInteractionSource() },
+                                indication = null
+                            ) {
+                                fabHaptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                editingItem = null
+                                lastSheetItem = null
+                                sheetSessionKey++
+                                showAddSheet = true
+                            },
+                        contentAlignment = Alignment.Center
                     ) {
                         Icon(
                             imageVector = Icons.Rounded.Add,
                             contentDescription = "记一笔",
-                            tint = MiuixTheme.colorScheme.onPrimary
+                            tint = Color.White,
+                            modifier = Modifier.size(26.dp)
                         )
                     }
                 }

@@ -356,22 +356,16 @@ private fun SetupStatusPill(
     okText: String,
     pendingText: String
 ) {
-    val bgColor = if (granted) {
-        LedgerColors.IncomeGreen.copy(alpha = 0.14f)
-    } else {
-        LedgerColors.ExpenseRed.copy(alpha = 0.12f)
-    }
-    val textColor = if (granted) LedgerColors.IncomeGreen else LedgerColors.ExpenseRed
-    Box(
-        modifier = Modifier
-            .clip(RoundedCornerShape(999.dp))
-            .background(bgColor)
-            .padding(horizontal = 10.dp, vertical = 4.dp)
+    val accent = if (granted) LedgerColors.IncomeGreen else LedgerColors.ExpenseRed
+    LiquidGlassPill(
+        accentColor = accent,
+        selected = granted,
+        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
     ) {
         Text(
             text = if (granted) okText else pendingText,
             fontSize = 11.sp,
-            color = textColor
+            color = accent
         )
     }
 }

@@ -171,13 +171,10 @@ private fun HeroSummaryCard(
                     fontSize = 13.sp,
                     color = MiuixTheme.colorScheme.onSurfaceVariantSummary
                 )
-                Row(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(999.dp))
-                        .background(statusColor.copy(alpha = 0.14f))
-                        .padding(horizontal = 10.dp, vertical = 4.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(5.dp)
+                LiquidGlassPill(
+                    accentColor = statusColor,
+                    selected = xposedActive,
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
                 ) {
                     Box(
                         modifier = Modifier
@@ -284,11 +281,10 @@ private fun TransactionRowCard(
                             fontWeight = FontWeight.SemiBold
                         )
                         item.tags.take(2).forEach { tag ->
-                            Box(
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(6.dp))
-                                    .background(MiuixTheme.colorScheme.surfaceVariant)
-                                    .padding(horizontal = 6.dp, vertical = 1.dp)
+                            LiquidGlassPill(
+                                accentColor = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                                selected = false,
+                                contentPadding = PaddingValues(horizontal = 7.dp, vertical = 2.dp)
                             ) {
                                 Text(
                                     text = tag,
