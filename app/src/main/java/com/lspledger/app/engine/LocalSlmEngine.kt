@@ -360,17 +360,19 @@ object LocalSlmEngine {
                 append("类型：支出、收入、非账单（收款方=商家=支出；订单取消/未支付=非账单）。\n")
                 append("支出分类：").append(expenseNames.joinToString("/")).append("\n")
                 append("收入分类：").append(incomeNames.joinToString("/")).append("\n")
-                append("规则：").append(foodCat).append("(饭/外卖/咖啡/奶茶)；")
-                append(trafficCat).append("(打车/地铁/加油/高铁)；")
+                append("规则：").append(foodCat).append("(饭/包/外卖/咖啡/奶茶/便利店)；")
+                append(trafficCat).append("(打车/地铁/加油/电动车/高铁)；")
                 append(shopCat).append("(淘宝/拼多多/京东/超市/服装)；")
                 append(funCat).append("(电影/游戏/视频会员)；")
                 append(lifeCat).append("(房租/水电/话费)；")
                 append(medCat).append("(医院/药房)；")
-                append(studyCat).append("(书/课程)。备注只写2-5字商户名，去掉公司和门店。")
+                append(studyCat).append("(书/课程)。备注只写2-5字商户名，去掉公司、门店和支付方式。")
                 append(habitLine)
                 append("<|im_end|>\n")
                 append("<|im_start|>user\n[支出] 微信支付凭证 | ¥36.00 | 收款方:深圳市星巴克咖啡有限公司万象城店<|im_end|>\n")
                 append("<|im_start|>assistant\n支出|36.00|").append(foodCat).append("|星巴克<|im_end|>\n")
+                append("<|im_start|>user\n[支出] 微信支付 | 已支付¥62.69 | 淘宝平台商户 | 使用零钱支付¥62.69<|im_end|>\n")
+                append("<|im_start|>assistant\n支出|62.69|").append(shopCat).append("|淘宝<|im_end|>\n")
                 append("<|im_start|>user\n[收入] 微信支付 | 退款到账 ¥45.00 拼多多<|im_end|>\n")
                 append("<|im_start|>assistant\n收入|45.00|").append(refundCat).append("|拼多多退款<|im_end|>\n")
                 append("<|im_start|>user\n微信支付 | 订单已取消，无需支付<|im_end|>\n")
@@ -448,6 +450,8 @@ object LocalSlmEngine {
                 sanitized.contains("你有一笔支出") ||
                 sanitized.contains("付款给") ||
                 sanitized.contains("已付款") ||
+                sanitized.contains("已支付") ||
+                sanitized.contains("零钱支付") ||
                 sanitized.contains("免密支付") ||
                 sanitized.contains("扫二维码付款")
 
@@ -651,8 +655,31 @@ object LocalSlmEngine {
             .replace(Regex("\\[WCDB [^\\]]+\\]\\s*"), "")
             .replace(Regex("\\[WECHAT_REMIT [^\\]]+\\]\\s*"), "")
             .replace(Regex("\\[ALIPAY_SYNC\\]\\s*"), "")
-            .replace(Regex("\\{\"fee\"[^}]*\\}"), "")
+            .replace(Regex("\\bisSend=[01]\\b", RegexOption.IGNORE_CASE), "")
+            .let { text ->
+                // Unpack raw JSON payloads (e.g. Alipay Sync JSON) into clean Chinese text so small LLMs never enter JSON/digit loops
+                if (text.contains("{") && text.contains("\":")) {
+                    val jsonFields = listOf("title", "status", "display_name", "shopName", "money", "content", "description", "text", "remark")
+                    val extracted = jsonFields.mapNotNull { key ->
+                        Regex("\"$key\"\\s*:\\s*\"([^\"]{1,120})\"").find(text)?.groupValues?.getOrNull(1)
+                            ?.replace("\\n", " ")
+                            ?.replace("\\\"", "")
+                            ?.trim()
+                            ?.takeIf { it.isNotEmpty() && !it.startsWith("{") }
+                    }.distinct()
+                    val prefixBeforeJson = text.substringBefore("{").trim()
+                    if (extracted.isNotEmpty()) {
+                        (listOfNotNull(prefixBeforeJson.takeIf { it.isNotEmpty() }) + extracted).distinct().joinToString(" | ")
+                    } else {
+                        text.replace(Regex("[{}\\[\\]\"]"), " ")
+                    }
+                } else {
+                    text
+                }
+            }
             .replace(Regex("<[^>]+>"), " ")
+            .replace(Regex("\\s*\\|\\s*(\\|\\s*)+"), " | ")
+            .replace(Regex("^\\s*\\|\\s*|\\s*\\|\\s*$"), "")
             .replace(Regex("\\s+"), " ")
             .trim()
         val withProtocolFact = if (isSendOutgoing && !cleaned.contains("转出") && !cleaned.contains("发出")) {
