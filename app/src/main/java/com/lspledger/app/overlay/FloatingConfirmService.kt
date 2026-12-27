@@ -47,6 +47,7 @@ class FloatingConfirmService : Service() {
     private var windowManager: WindowManager? = null
     private var overlayView: View? = null
     private var isDismissing = false
+    private var overlayGeneration = 0
     private val mainHandler = Handler(Looper.getMainLooper())
     private val slmExecutor = Executors.newSingleThreadExecutor()
 
@@ -66,10 +67,12 @@ class FloatingConfirmService : Service() {
         val amountCents = intent.getLongExtra(EXTRA_AMOUNT_CENTS, 0L)
         val type = RecordType.fromDb(intent.getStringExtra(EXTRA_TYPE) ?: RecordType.EXPENSE.dbValue)
         val suggestedCategory = intent.getStringExtra(EXTRA_CATEGORY) ?: "其他支出"
+        val autoRunLocalAi = intent.getBooleanExtra(EXTRA_AUTO_RUN_AI, false)
 
         removeCurrentOverlayImmediate()
         isDismissing = false
-        showOverlaySheet(source, rawText, amountCents, type, suggestedCategory)
+        overlayGeneration++
+        showOverlaySheet(source, rawText, amountCents, type, suggestedCategory, autoRunLocalAi, overlayGeneration)
         return START_NOT_STICKY
     }
 
@@ -78,7 +81,9 @@ class FloatingConfirmService : Service() {
         rawText: String,
         amountCents: Long,
         initialType: RecordType,
-        suggestedCategory: String
+        suggestedCategory: String,
+        autoRunLocalAi: Boolean,
+        myGen: Int
     ) {
         val wm = getSystemService(Context.WINDOW_SERVICE) as WindowManager
         windowManager = wm
@@ -87,6 +92,8 @@ class FloatingConfirmService : Service() {
         val allCategories = repo.queryCategoriesSync()
         var currentType = initialType
         var selectedCategory: CategoryEntity? = null
+        var userPickedCategory = false
+        var userToggledType = false
 
         val isDark = (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) ==
             Configuration.UI_MODE_NIGHT_YES
@@ -336,6 +343,7 @@ class FloatingConfirmService : Service() {
                             if (!isSelected) setStroke(dp(1), glassBorderColor)
                         }
                         setOnClickListener {
+                            userPickedCategory = true
                             selectedCategory = cat
                             rebuildChipsAndTypeUi()
                         }
@@ -373,13 +381,15 @@ class FloatingConfirmService : Service() {
         }
 
         typeToggleBtn.setOnClickListener {
+            userToggledType = true
             currentType = if (currentType == RecordType.EXPENSE) RecordType.INCOME else RecordType.EXPENSE
             rebuildChipsAndTypeUi()
         }
-        localAiBtn.setOnClickListener {
-            if (isAiRunning || isDismissing) return@setOnClickListener
+
+        fun runLocalAiAsync(isAuto: Boolean) {
+            if (isAiRunning || isDismissing || !hasLocalSlm) return
             isAiRunning = true
-            localAiBtn.text = "识别中..."
+            localAiBtn.text = if (isAuto) "AI 分类中..." else "识别中..."
             localAiBtn.alpha = 0.65f
             val habitPrompt = AppPreferences(this).aiConfig.value.customHabitPrompt
             slmExecutor.execute {
@@ -391,41 +401,63 @@ class FloatingConfirmService : Service() {
                     customHabitPrompt = habitPrompt
                 )
                 mainHandler.post {
+                    if (myGen != overlayGeneration || isDismissing || overlayView == null) return@post
                     isAiRunning = false
-                    localAiBtn.text = "AI 识别"
                     localAiBtn.alpha = 1f
-                    if (isDismissing || overlayView == null) return@post
                     if (slm.ok) {
-                        currentType = slm.recordType
-                        val matchedCat = allCategories.firstOrNull {
-                            it.type == currentType && it.name == slm.category
+                        val appliedType = if (!isAuto || !userToggledType) slm.recordType else currentType
+                        currentType = appliedType
+                        if (!isAuto || !userPickedCategory) {
+                            val matchedCat = allCategories.firstOrNull {
+                                it.type == currentType && it.name == slm.category
+                            }
+                            if (matchedCat != null) {
+                                selectedCategory = matchedCat
+                            }
                         }
-                        if (matchedCat != null) {
-                            selectedCategory = matchedCat
-                        }
-                        if (slm.amountCents != null && slm.amountCents > 0L) {
+                        if (!isAuto && slm.amountCents != null && slm.amountCents > 0L) {
+                            amountInput.setText(formatCents(slm.amountCents))
+                        } else if (isAuto && amountCents <= 0L && slm.amountCents != null && slm.amountCents > 0L) {
                             amountInput.setText(formatCents(slm.amountCents))
                         }
                         if (slm.note.isNotBlank()) {
-                            summaryView.text = "${slm.note} · [本地AI ${slm.latencyMs}ms]"
+                            summaryView.text = "${slm.note} · [AI ${slm.latencyMs}ms]"
+                        }
+                        localAiBtn.text = if (isAuto) {
+                            "AI ✓ %.1fs".format(slm.latencyMs / 1000.0)
+                        } else {
+                            "AI 识别"
                         }
                         rebuildChipsAndTypeUi()
-                        Toast.makeText(
-                            this@FloatingConfirmService,
-                            "本地 AI 已识别 (${slm.latencyMs}ms)：${slm.recordType.label}「${slm.category}」",
-                            Toast.LENGTH_SHORT
-                        ).show()
+                        if (!isAuto) {
+                            Toast.makeText(
+                                this@FloatingConfirmService,
+                                "本地 AI 已识别 (${slm.latencyMs}ms)：${slm.recordType.label}「${slm.category}」",
+                                Toast.LENGTH_SHORT
+                            ).show()
+                        }
                     } else {
-                        Toast.makeText(
-                            this@FloatingConfirmService,
-                            "本地 AI 识别失败：${slm.error}",
-                            Toast.LENGTH_SHORT
-                        ).show()
+                        localAiBtn.text = "AI 识别"
+                        if (!isAuto) {
+                            Toast.makeText(
+                                this@FloatingConfirmService,
+                                "本地 AI 识别失败：${slm.error}",
+                                Toast.LENGTH_SHORT
+                            ).show()
+                        }
                     }
                 }
             }
         }
+
+        localAiBtn.setOnClickListener {
+            runLocalAiAsync(isAuto = false)
+        }
         rebuildChipsAndTypeUi()
+
+        if (autoRunLocalAi && hasLocalSlm) {
+            runLocalAiAsync(isAuto = true)
+        }
 
         // Full-width large action buttons
         val actions = LinearLayout(this).apply {
@@ -622,6 +654,7 @@ class FloatingConfirmService : Service() {
         const val EXTRA_AMOUNT_CENTS = "amount_cents"
         const val EXTRA_TYPE = "type"
         const val EXTRA_CATEGORY = "category"
+        const val EXTRA_AUTO_RUN_AI = "auto_run_ai"
 
         fun show(
             context: Context,
@@ -629,7 +662,8 @@ class FloatingConfirmService : Service() {
             rawText: String,
             amountCents: Long,
             type: RecordType,
-            suggestedCategory: String
+            suggestedCategory: String,
+            autoRunLocalAi: Boolean = false
         ) {
             val intent = Intent(context, FloatingConfirmService::class.java).apply {
                 putExtra(EXTRA_SOURCE, source)
@@ -637,6 +671,7 @@ class FloatingConfirmService : Service() {
                 putExtra(EXTRA_AMOUNT_CENTS, amountCents)
                 putExtra(EXTRA_TYPE, type.dbValue)
                 putExtra(EXTRA_CATEGORY, suggestedCategory)
+                putExtra(EXTRA_AUTO_RUN_AI, autoRunLocalAi)
             }
             try {
                 context.startService(intent)

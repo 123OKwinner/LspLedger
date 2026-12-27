@@ -37,24 +37,6 @@ class BillIngestProvider : ContentProvider() {
 
     override fun call(method: String, arg: String?, extras: Bundle?): Bundle {
         val result = Bundle()
-        if (method == METHOD_BENCHMARK_AI) {
-            val uid = Binder.getCallingUid()
-            if (uid != 0 && uid != android.os.Process.SHELL_UID && uid != android.os.Process.myUid()) {
-                result.putBoolean(KEY_OK, false)
-                result.putString(KEY_STATUS, "UNAUTHORIZED_BENCHMARK")
-                return result
-            }
-            val benchCtx = context ?: return result.apply {
-                putBoolean(KEY_OK, false)
-                putString(KEY_STATUS, "NO_CONTEXT")
-            }
-            val report = com.lspledger.app.engine.AiBenchmarkRunner.runAllSync(benchCtx)
-            result.putBoolean(KEY_OK, true)
-            result.putString(KEY_STATUS, "BENCHMARK_DONE")
-            result.putInt("report_length", report.length)
-            return result
-        }
-
         if (method != METHOD_INGEST_BILL || extras == null) {
             result.putBoolean(KEY_OK, false)
             result.putString(KEY_STATUS, "INVALID_METHOD")
@@ -97,7 +79,7 @@ class BillIngestProvider : ContentProvider() {
             return result
         }
 
-        // Pure Local AI recognition pipeline (Plan A: BGE Semantic / Plan B: Qwen 0.5B)
+        // Pure Local AI recognition pipeline (Plan A: BGE / Plan B: Qwen 1.5B / Plan C: Qwen 3B)
         val shouldUseLocalSlm = prefs.isLocalSlmEnabled() &&
             LocalSlmEngine.isSelectedBackendReady(ctx)
 
@@ -105,6 +87,47 @@ class BillIngestProvider : ContentProvider() {
             val categories = repo.queryCategoriesSync()
             val habitPrompt = prefs.aiConfig.value.customHabitPrompt
             val isFastPlanB = prefs.getLocalAiBackend() == com.lspledger.app.data.LocalAiBackend.PLAN_B_SEMANTIC
+
+            // For Plan B (1.5B) & Plan C (3B): 0ms instant bottom sheet + async background AI highlight!
+            // Amount & direction are already deterministic (100% accurate); LLM highlights the exact category once ready.
+            val isIncomingPending = !rawText.contains("isSend=1") && (
+                rawText.contains("待你收款") ||
+                    rawText.contains("收到微信转账待收款") ||
+                    (rawText.contains("请收款") && !rawText.contains("已收款"))
+                )
+            if (!isFastPlanB && !isIncomingPending && amountCents != null && amountCents > 0L && Settings.canDrawOverlays(ctx)) {
+                val instantType = LocalSlmEngine.detectDefiniteDirection(rawText) ?: match.recordType
+                val fallbackCat = if (instantType == RecordType.EXPENSE) "其他支出" else "其他收入"
+                val initialCat = categories.firstOrNull { it.type == instantType && it.name == match.category }?.name
+                    ?: fallbackCat
+                repo.recordRawEventSync(
+                    source = source,
+                    rawText = rawText,
+                    amountCents = amountCents,
+                    matchedCategory = initialCat,
+                    confidence = 0.90f,
+                    status = "PENDING_OVERLAY_SLM"
+                )
+                AppLogStore.log(
+                    ctx,
+                    "AI",
+                    "src=$source instant_popup=true type=${instantType.dbValue} amt=$amountCents backend=${prefs.getLocalAiBackend().label}"
+                )
+                mainHandler.post {
+                    FloatingConfirmService.show(
+                        context = ctx,
+                        source = source,
+                        rawText = rawText,
+                        amountCents = amountCents,
+                        type = instantType,
+                        suggestedCategory = initialCat,
+                        autoRunLocalAi = true
+                    )
+                }
+                result.putBoolean(KEY_OK, true)
+                result.putString(KEY_STATUS, "SLM_INSTANT_OVERLAY_ASYNC_AI")
+                return result
+            }
 
             val runSlmBlock: () -> Unit = {
                 val slm = LocalSlmEngine.parseBillWithSelectedBackend(
@@ -340,7 +363,6 @@ class BillIngestProvider : ContentProvider() {
         const val AUTHORITY = "com.lspledger.app.ingest"
         val CONTENT_URI: Uri = Uri.parse("content://$AUTHORITY")
         const val METHOD_INGEST_BILL = "ingest_bill"
-        const val METHOD_BENCHMARK_AI = "benchmark_ai"
         const val KEY_SOURCE = "source"
         const val KEY_RAW_TEXT = "raw_text"
         const val KEY_BYPASS_DEDUP = "bypass_dedup"

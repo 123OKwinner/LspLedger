@@ -213,6 +213,26 @@ fun RulesAiSection(
                                         showTip("请先在顶部下载当前方案的模型")
                                         return@Button
                                     }
+                                    val fallbackEval = ruleEngine.evaluateRawBill(ev.source, ev.rawText, emptyList())
+                                    val instantAmt = ev.amountCents?.takeIf { it > 0L }
+                                        ?: fallbackEval.amountCents?.takeIf { it > 0L }
+                                        ?: 0L
+                                    // For 1.5B / 3B models: 0ms instant popup + async AI highlight
+                                    if (localAiBackend != LocalAiBackend.PLAN_B_SEMANTIC && Settings.canDrawOverlays(context)) {
+                                        val instantType = LocalSlmEngine.detectDefiniteDirection(ev.rawText)
+                                            ?: fallbackEval.recordType
+                                        val initCat = if (instantType == com.lspledger.app.data.RecordType.EXPENSE) "其他支出" else "其他收入"
+                                        FloatingConfirmService.show(
+                                            context = context,
+                                            source = ev.source,
+                                            rawText = ev.rawText,
+                                            amountCents = instantAmt,
+                                            type = instantType,
+                                            suggestedCategory = initCat,
+                                            autoRunLocalAi = true
+                                        )
+                                        return@Button
+                                    }
                                     slmRunningEventId = ev.id
                                     showTip("正在用${localAiBackend.label}识别...")
                                     scope.launch {
@@ -227,10 +247,7 @@ fun RulesAiSection(
                                         }
                                         slmRunningEventId = null
                                         if (slm.ok) {
-                                            val fallbackAmt = ev.amountCents?.takeIf { it > 0L }
-                                                ?: ruleEngine.evaluateRawBill(ev.source, ev.rawText, emptyList()).amountCents?.takeIf { it > 0L }
-                                                ?: 0L
-                                            val finalAmt = slm.amountCents?.takeIf { it > 0L } ?: fallbackAmt
+                                            val finalAmt = slm.amountCents?.takeIf { it > 0L } ?: instantAmt
                                             val summaryText = if (slm.note.isNotBlank()) {
                                                 "${slm.note} · [本地AI ${slm.latencyMs}ms] ${ev.rawText}"
                                             } else {

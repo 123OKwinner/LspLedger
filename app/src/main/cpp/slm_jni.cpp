@@ -220,7 +220,7 @@ Java_com_lspledger_app_engine_LocalSlmNative_nativeInferWithPrefixCache(
 
     llama_memory_t mem = llama_get_memory(g_ctx);
     const int32_t n_ctx = static_cast<int32_t>(llama_n_ctx(g_ctx));
-    const int32_t n_gen_max = std::max(8, std::min(64, static_cast<int>(maxTokens)));
+    const int32_t n_gen_max = std::max(8, std::min(256, static_cast<int>(maxTokens)));
 
     // 1. Reuse in-memory KV cache OR load persisted disk KV snapshot (cuts cold-start prefill by ~100%)
     if (prefix != g_cached_prefix_text || g_cached_prefix_tokens <= 0) {
@@ -310,6 +310,10 @@ Java_com_lspledger_app_engine_LocalSlmNative_nativeInferWithPrefixCache(
     std::string output;
     output.reserve(64);
 
+    const bool expect_think =
+        (suffix.find("<think>") != std::string::npos) &&
+        (suffix.find("</think>") == std::string::npos);
+
     for (int32_t i = 0; i < n_gen_max; ++i) {
         llama_token new_token = llama_sampler_sample(smpl, g_ctx, -1);
         if (llama_vocab_is_eog(vocab, new_token)) {
@@ -322,8 +326,19 @@ Java_com_lspledger_app_engine_LocalSlmNative_nativeInferWithPrefixCache(
             output.append(buf, static_cast<size_t>(n));
         }
 
-        // Stop as soon as the single-line pipe output completes
-        if (output.size() >= 4 && output.find('\n') != std::string::npos) {
+        // Stop as soon as the single-line pipe output completes (respecting <think>...</think> blocks)
+        if (expect_think || output.find("<think>") != std::string::npos) {
+            size_t think_close = output.find("</think>");
+            if (think_close != std::string::npos) {
+                size_t after = think_close + 8;
+                while (after < output.size() && (output[after] == '\n' || output[after] == '\r' || output[after] == ' ')) {
+                    after++;
+                }
+                if (output.size() >= after + 4 && output.find('\n', after) != std::string::npos) {
+                    break;
+                }
+            }
+        } else if (output.size() >= 4 && output.find('\n') != std::string::npos) {
             break;
         }
 

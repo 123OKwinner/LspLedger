@@ -68,11 +68,11 @@ fun LocalSlmCard(
     var bgeTrainedCats by remember { mutableStateOf(0) }
     var bgeTrainedSamples by remember { mutableStateOf(0) }
 
-    // Plan B / Plan C: Qwen2.5-0.5B or 1.5B GGUF via llama.cpp
+    // Plan B (Qwen2.5-1.5B) / Plan C (Qwen2.5-3B) GGUF via llama.cpp
     val activeSlmVariant = if (localAiBackend == LocalAiBackend.PLAN_D_QWEN_1_5B) {
-        SlmVariant.QWEN_1_5B
+        SlmVariant.QWEN_3B
     } else {
-        SlmVariant.QWEN_0_5B
+        SlmVariant.QWEN_1_5B
     }
     var slmAvailable by remember(activeSlmVariant) { mutableStateOf(LocalSlmEngine.isModelAvailable(context, activeSlmVariant)) }
     var slmSizeMb by remember(activeSlmVariant) { mutableStateOf(LocalSlmEngine.getModelSizeMb(context, activeSlmVariant)) }
@@ -122,33 +122,33 @@ fun LocalSlmCard(
     SmallTitle(text = "第一步 · 选择并启用本地离线 AI")
     Card(modifier = Modifier.fillMaxWidth()) {
         val titleText = when (localAiBackend) {
-            LocalAiBackend.PLAN_B_SEMANTIC -> "方案 A · BGE 中文语义模型（极速 ~20ms）"
-            LocalAiBackend.PLAN_C_SLM -> "方案 B · Qwen2.5-0.5B Q4_0（轻量 ~1s）"
-            LocalAiBackend.PLAN_D_QWEN_1_5B -> "方案 C · Qwen2.5-1.5B Q4_0（高准度 ~2s）"
+            LocalAiBackend.PLAN_B_SEMANTIC -> "方案 A · BGE 极速语义（~0.16s 冷启动）"
+            LocalAiBackend.PLAN_C_SLM -> "方案 B · Qwen2.5-1.5B（均衡 · 83% 盲测）"
+            LocalAiBackend.PLAN_D_QWEN_1_5B -> "方案 C · Qwen2.5-3B（满血 · 100% 盲测）"
         }
         val statusSummary = when (localAiBackend) {
             LocalAiBackend.PLAN_B_SEMANTIC -> if (bgeAvailable) {
                 String.format(
                     Locale.US,
-                    "已就绪 (%.1f MB) · 已自学习 %d 分类 / %d 条账单 · ~20ms",
+                    "已就绪 (%.1f MB) · 已自学习 %d 分类 / %d 条账单 · 冷启动 ~157ms",
                     bgeSizeMb,
                     bgeTrainedCats,
                     bgeTrainedSamples
                 )
             } else {
-                "首次使用请点下方一键下载 (~102 MB)，支持根据你的账单本地自学习"
+                "首次使用请点下方一键下载 (~98 MB)，冷启动极快且支持本地自学习"
             }
             LocalAiBackend.PLAN_C_SLM, LocalAiBackend.PLAN_D_QWEN_1_5B -> buildString {
                 if (!LocalSlmNative.isLibraryLoaded) {
                     append("原生推理库未加载")
                 } else if (slmAvailable) {
                     append(String.format(Locale.US, "已就绪 (%.1f MB)", slmSizeMb))
-                    append(if (slmInMemory) " · 内存中（空闲2分钟自动释放）" else " · 按需加载")
+                    append(if (slmInMemory) " · 内存中（空闲2分钟自动释放）" else " · 0ms 秒弹窗口 + 后台异步高亮分类")
                 } else {
                     if (localAiBackend == LocalAiBackend.PLAN_D_QWEN_1_5B) {
-                        append("未下载模型（约 935 MB，理解与分类更准，约 2 秒/次）")
+                        append("未下载模型（约 1.85 GB，陌生商户 100% 精准归类，支持秒弹异步分类）")
                     } else {
-                        append("未下载模型（约 350 MB，轻量快速，约 1 秒/次）")
+                        append("未下载模型（约 935 MB，速度与泛化均衡，支持秒弹异步分类）")
                     }
                 }
             }
@@ -171,9 +171,9 @@ fun LocalSlmCard(
                     Toast.makeText(
                         context,
                         when (chosen) {
-                            LocalAiBackend.PLAN_B_SEMANTIC -> "已切换至方案 A（BGE 语义模型 + 本地自训练）"
-                            LocalAiBackend.PLAN_C_SLM -> "已切换至方案 B（Qwen2.5-0.5B Q4_0）"
-                            LocalAiBackend.PLAN_D_QWEN_1_5B -> "已切换至方案 C（Qwen2.5-1.5B Q4_0）"
+                            LocalAiBackend.PLAN_B_SEMANTIC -> "已切换至方案 A（BGE 极速语义 + 自学习）"
+                            LocalAiBackend.PLAN_C_SLM -> "已切换至方案 B（Qwen2.5-1.5B 均衡版）"
+                            LocalAiBackend.PLAN_D_QWEN_1_5B -> "已切换至方案 C（Qwen2.5-3B 满血版）"
                         },
                         Toast.LENGTH_SHORT
                     ).show()

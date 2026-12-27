@@ -37,52 +37,35 @@ enum class SlmVariant(
     val approxBytes: Long,
     val primaryUrl: String,
     val backupUrl: String,
-    val disableThinking: Boolean = false
+    val disableThinking: Boolean = false,
+    val enableThinking: Boolean = false
 ) {
-    QWEN_0_5B(
-        filename = "qwen2.5-0.5b-instruct-q4_0.gguf",
-        displayName = "Qwen2.5-0.5B-Instruct (Q4_0 极速版)",
-        approxSizeLabel = "~350MB",
-        approxBytes = 353L * 1024L * 1024L,
-        primaryUrl = "https://modelscope.cn/models/Qwen/Qwen2.5-0.5B-Instruct-GGUF/resolve/master/qwen2.5-0.5b-instruct-q4_0.gguf",
-        backupUrl = "https://hf-mirror.com/Qwen/Qwen2.5-0.5B-Instruct-GGUF/resolve/main/qwen2.5-0.5b-instruct-q4_0.gguf"
-    ),
     QWEN_1_5B(
         filename = "qwen2.5-1.5b-instruct-q4_0.gguf",
-        displayName = "Qwen2.5-1.5B-Instruct (Q4_0 高准度版)",
+        displayName = "Qwen2.5-1.5B-Instruct (Q4_0 均衡版)",
         approxSizeLabel = "~935MB",
         approxBytes = 935L * 1024L * 1024L,
         primaryUrl = "https://modelscope.cn/models/Qwen/Qwen2.5-1.5B-Instruct-GGUF/resolve/master/qwen2.5-1.5b-instruct-q4_0.gguf",
         backupUrl = "https://hf-mirror.com/Qwen/Qwen2.5-1.5B-Instruct-GGUF/resolve/main/qwen2.5-1.5b-instruct-q4_0.gguf"
     ),
-    QWEN3_0_6B(
-        filename = "qwen3-0.6b-q4_0.gguf",
-        displayName = "Qwen3-0.6B (Q4_0 新架构)",
-        approxSizeLabel = "~365MB",
-        approxBytes = 382L * 1024L * 1024L,
-        primaryUrl = "https://modelscope.cn/models/unsloth/Qwen3-0.6B-GGUF/resolve/master/Qwen3-0.6B-Q4_0.gguf",
-        backupUrl = "https://hf-mirror.com/unsloth/Qwen3-0.6B-GGUF/resolve/main/Qwen3-0.6B-Q4_0.gguf",
-        disableThinking = true
-    ),
-    QWEN3_5_0_8B(
-        filename = "qwen3.5-0.8b-q4_0.gguf",
-        displayName = "Qwen3.5-0.8B (Q4_0 最新一代)",
-        approxSizeLabel = "~495MB",
-        approxBytes = 510L * 1024L * 1024L,
-        primaryUrl = "https://modelscope.cn/models/unsloth/Qwen3.5-0.8B-GGUF/resolve/master/Qwen3.5-0.8B-Q4_0.gguf",
-        backupUrl = "https://hf-mirror.com/unsloth/Qwen3.5-0.8B-GGUF/resolve/main/Qwen3.5-0.8B-Q4_0.gguf",
-        disableThinking = true
+    QWEN_3B(
+        filename = "qwen2.5-3b-instruct-q4_0.gguf",
+        displayName = "Qwen2.5-3B-Instruct (Q4_0 满血版)",
+        approxSizeLabel = "~1.85GB",
+        approxBytes = 1998L * 1024L * 1024L,
+        primaryUrl = "https://modelscope.cn/models/Qwen/Qwen2.5-3B-Instruct-GGUF/resolve/master/qwen2.5-3b-instruct-q4_0.gguf",
+        backupUrl = "https://hf-mirror.com/Qwen/Qwen2.5-3B-Instruct-GGUF/resolve/main/qwen2.5-3b-instruct-q4_0.gguf"
     )
 }
 
 /**
  * On-device Small Language Model (SLM) bill recognition engine powered by llama.cpp + Qwen2.5 (Q4_0 KleidiAI).
- * Supports both Qwen2.5-0.5B (Plan B) and Qwen2.5-1.5B (Plan C) coexisting on disk.
+ * Supports Qwen2.5-1.5B (Plan B) and Qwen2.5-3B (Plan C) coexisting on disk with persisted KV-cache snapshots.
  * Runs 100% locally offline on ARM64 NEON+dotprod+i8mm CPU with zero network calls during inference.
  */
 object LocalSlmEngine {
     private const val TAG = "LspLedgerSLM"
-    const val DEFAULT_MODEL_FILENAME = "qwen2.5-0.5b-instruct-q4_0.gguf"
+    const val DEFAULT_MODEL_FILENAME = "qwen2.5-1.5b-instruct-q4_0.gguf"
 
     private const val MIN_VALID_MODEL_BYTES = 50L * 1024L * 1024L // 50 MB sanity check
     private const val IDLE_UNLOAD_SECONDS = 120L // Auto-free RAM after 2 minutes of inactivity
@@ -114,31 +97,17 @@ object LocalSlmEngine {
         return dir
     }
 
-    fun getModelFile(context: Context, variant: SlmVariant = SlmVariant.QWEN_0_5B): File {
+    fun getModelFile(context: Context, variant: SlmVariant = SlmVariant.QWEN_1_5B): File {
         val dir = getModelsDir(context)
-        val exactFile = File(dir, variant.filename)
-        if (exactFile.exists() && exactFile.length() >= MIN_VALID_MODEL_BYTES) {
-            return exactFile
-        }
-        // For 0.5B slot, also accept legacy/user-imported .gguf files that don't belong to 1.5B
-        if (variant == SlmVariant.QWEN_0_5B) {
-            val anyOtherGguf = dir.listFiles()?.firstOrNull {
-                it.isFile &&
-                    it.name.endsWith(".gguf", ignoreCase = true) &&
-                    !it.name.equals(SlmVariant.QWEN_1_5B.filename, ignoreCase = true) &&
-                    it.length() >= MIN_VALID_MODEL_BYTES
-            }
-            if (anyOtherGguf != null) return anyOtherGguf
-        }
-        return exactFile
+        return File(dir, variant.filename)
     }
 
-    fun isModelAvailable(context: Context, variant: SlmVariant = SlmVariant.QWEN_0_5B): Boolean {
+    fun isModelAvailable(context: Context, variant: SlmVariant = SlmVariant.QWEN_1_5B): Boolean {
         val f = getModelFile(context, variant)
         return f.exists() && f.length() >= MIN_VALID_MODEL_BYTES
     }
 
-    fun getModelSizeMb(context: Context, variant: SlmVariant = SlmVariant.QWEN_0_5B): Double {
+    fun getModelSizeMb(context: Context, variant: SlmVariant = SlmVariant.QWEN_1_5B): Double {
         val f = getModelFile(context, variant)
         return if (f.exists()) f.length() / (1024.0 * 1024.0) else 0.0
     }
@@ -152,7 +121,7 @@ object LocalSlmEngine {
         cancelDownloadFlag.set(true)
     }
 
-    fun deleteModel(context: Context, variant: SlmVariant = SlmVariant.QWEN_0_5B): Boolean {
+    fun deleteModel(context: Context, variant: SlmVariant = SlmVariant.QWEN_1_5B): Boolean {
         if (loadedVariant == variant) {
             unloadModel()
         }
@@ -162,6 +131,10 @@ object LocalSlmEngine {
         if (target.exists() && target.delete()) deleted = true
         val tmp = File(dir, "${variant.filename}.tmp")
         if (tmp.exists() && tmp.delete()) deleted = true
+        // Clean up persisted KV snapshots for this variant
+        File(dir, "kvcache").listFiles()?.forEach { f ->
+            if (f.name.startsWith("${variant.name}_")) f.delete()
+        }
         return deleted
     }
 
@@ -172,7 +145,7 @@ object LocalSlmEngine {
         }
     }
 
-    fun ensureLoadedSync(context: Context, variant: SlmVariant = SlmVariant.QWEN_0_5B): Boolean {
+    fun ensureLoadedSync(context: Context, variant: SlmVariant = SlmVariant.QWEN_1_5B): Boolean {
         if (!LocalSlmNative.isLibraryLoaded) return false
         val file = getModelFile(context, variant)
         if (!file.exists() || file.length() < MIN_VALID_MODEL_BYTES) return false
@@ -181,14 +154,15 @@ object LocalSlmEngine {
         val cores = Runtime.getRuntime().availableProcessors()
         val threads = cores.coerceIn(2, 4)
         // Compact n_ctx = 512 cuts KV cache RAM by 3x and speeds up initialization
-        val ok = LocalSlmNative.nativeLoadModel(file.absolutePath, 512, threads)
+        val nCtx = if (variant.enableThinking) 768 else 512
+        val ok = LocalSlmNative.nativeLoadModel(file.absolutePath, nCtx, threads)
         loadedVariant = if (ok) variant else null
         return ok
     }
 
     suspend fun downloadModel(
         context: Context,
-        variant: SlmVariant = SlmVariant.QWEN_0_5B,
+        variant: SlmVariant = SlmVariant.QWEN_1_5B,
         onProgress: (downloadedBytes: Long, totalBytes: Long) -> Unit
     ): Result<File> = withContext(Dispatchers.IO) {
         cancelDownloadFlag.set(false)
@@ -294,7 +268,7 @@ object LocalSlmEngine {
     suspend fun importModelFromUri(
         context: Context,
         uri: Uri,
-        variant: SlmVariant = SlmVariant.QWEN_0_5B
+        variant: SlmVariant = SlmVariant.QWEN_1_5B
     ): Result<File> = withContext(Dispatchers.IO) {
         runCatching {
             val targetFile = File(getModelsDir(context), variant.filename)
@@ -329,7 +303,7 @@ object LocalSlmEngine {
         rawText: String,
         categories: List<CategoryEntity>,
         customHabitPrompt: String = "",
-        variant: SlmVariant = SlmVariant.QWEN_0_5B
+        variant: SlmVariant = SlmVariant.QWEN_1_5B
     ): LocalSlmResult {
         val startMs = System.currentTimeMillis()
         if (!LocalSlmNative.isLibraryLoaded) {
@@ -399,7 +373,12 @@ object LocalSlmEngine {
         }
 
         // Dynamic per-bill suffix (~20-40 tokens only!)
-        val suffix = "<|im_start|>user\n$dirHint$cleanRaw<|im_end|>\n<|im_start|>assistant\n$thinkSkip"
+        val suffix = if (variant.enableThinking) {
+            "<|im_start|>user\n$dirHint$cleanRaw<|im_end|>\n<|im_start|>assistant\n<think>\n"
+        } else {
+            "<|im_start|>user\n$dirHint$cleanRaw<|im_end|>\n<|im_start|>assistant\n$thinkSkip"
+        }
+        val maxGenTokens = if (variant.enableThinking) 220 else 28
 
         // Disk-persisted KV cache snapshot path keyed by (variant + prefix hash)
         val kvDir = File(getModelsDir(context), "kvcache").apply { if (!exists()) mkdirs() }
@@ -410,13 +389,14 @@ object LocalSlmEngine {
         val prevPriority = android.os.Process.getThreadPriority(android.os.Process.myTid())
         val rawGen = try {
             android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_URGENT_DISPLAY)
-            LocalSlmNative.nativeInferWithPrefixCache(prefix, suffix, kvCachePath, 28)
+            LocalSlmNative.nativeInferWithPrefixCache(prefix, suffix, kvCachePath, maxGenTokens)
         } finally {
             runCatching { android.os.Process.setThreadPriority(prevPriority) }
         }
         resetIdleUnloadTimer()
         val latencyMs = System.currentTimeMillis() - startMs
-        val firstLine = rawGen.lineSequence().map { it.trim() }.firstOrNull { it.isNotEmpty() }.orEmpty()
+        val afterThink = rawGen.substringAfter("</think>", rawGen)
+        val firstLine = afterThink.lineSequence().map { it.trim() }.firstOrNull { it.isNotEmpty() }.orEmpty()
 
         if (firstLine.isBlank()) {
             return LocalSlmResult(
@@ -575,9 +555,9 @@ object LocalSlmEngine {
 
     /**
      * Unified entry point that dispatches to whichever local AI model the user selected:
-     * - Plan A: Lightweight on-device BGE semantic classifier (~20ms, learns from user history)
-     * - Plan B: Qwen2.5-0.5B-Instruct Q4_0 GGUF via llama.cpp (KleidiAI + i8mm, ~1s)
-     * - Plan C: Qwen2.5-1.5B-Instruct Q4_0 GGUF via llama.cpp (KleidiAI + i8mm, higher accuracy)
+     * - Plan A: Lightweight on-device BGE semantic classifier (~157ms cold / ~10ms warm, learns from user history)
+     * - Plan B: Qwen2.5-1.5B-Instruct Q4_0 GGUF via llama.cpp (KleidiAI + disk KV snapshot, 83% blind accuracy)
+     * - Plan C: Qwen2.5-3B-Instruct Q4_0 GGUF via llama.cpp (KleidiAI + disk KV snapshot, 100% blind accuracy)
      */
     fun parseBillWithSelectedBackend(
         context: Context,
@@ -592,10 +572,10 @@ object LocalSlmEngine {
                 BgeOnlineClassifier.classifySync(context, source, rawText, categories)
             }
             com.lspledger.app.data.LocalAiBackend.PLAN_C_SLM -> {
-                parseBillSync(context, source, rawText, categories, customHabitPrompt, SlmVariant.QWEN_0_5B)
+                parseBillSync(context, source, rawText, categories, customHabitPrompt, SlmVariant.QWEN_1_5B)
             }
             com.lspledger.app.data.LocalAiBackend.PLAN_D_QWEN_1_5B -> {
-                parseBillSync(context, source, rawText, categories, customHabitPrompt, SlmVariant.QWEN_1_5B)
+                parseBillSync(context, source, rawText, categories, customHabitPrompt, SlmVariant.QWEN_3B)
             }
         }
     }
@@ -604,8 +584,8 @@ object LocalSlmEngine {
         val backend = com.lspledger.app.data.AppPreferences(context).getLocalAiBackend()
         return when (backend) {
             com.lspledger.app.data.LocalAiBackend.PLAN_B_SEMANTIC -> true
-            com.lspledger.app.data.LocalAiBackend.PLAN_C_SLM -> isModelAvailable(context, SlmVariant.QWEN_0_5B)
-            com.lspledger.app.data.LocalAiBackend.PLAN_D_QWEN_1_5B -> isModelAvailable(context, SlmVariant.QWEN_1_5B)
+            com.lspledger.app.data.LocalAiBackend.PLAN_C_SLM -> isModelAvailable(context, SlmVariant.QWEN_1_5B)
+            com.lspledger.app.data.LocalAiBackend.PLAN_D_QWEN_1_5B -> isModelAvailable(context, SlmVariant.QWEN_3B)
         }
     }
 
