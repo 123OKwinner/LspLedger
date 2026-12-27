@@ -79,8 +79,10 @@ import com.lspledger.app.data.RawEventItem
 import com.lspledger.app.data.RecordType
 import com.lspledger.app.data.TransactionItem
 import com.lspledger.app.data.WebDavConfig
+import com.lspledger.app.data.WebDavSyncInterval
 import com.lspledger.app.data.formatCents
 import com.lspledger.app.engine.LocalKotlinRuleEngine
+import com.lspledger.app.sync.WebDavAutoSync
 import com.lspledger.app.ui.AddRecordOverlay
 import com.lspledger.app.ui.CategoryIcons
 import com.lspledger.app.ui.CategoryManagerOverlay
@@ -149,6 +151,8 @@ private fun LspLedgerRootScreen() {
     val slmPriorityFirst by appPrefs.slmPriorityFirst.collectAsState()
     val aiConfig by appPrefs.aiConfig.collectAsState()
     val webDavConfig by appPrefs.webDavConfig.collectAsState()
+    val webDavSyncInterval by appPrefs.webDavSyncInterval.collectAsState()
+    val lastWebDavSyncAt by appPrefs.lastWebDavSyncAt.collectAsState()
     val xposedStatus by LspLedgerApp.xposedStatus.collectAsState()
     val ruleEngine = remember { LocalKotlinRuleEngine() }
 
@@ -156,6 +160,7 @@ private fun LspLedgerRootScreen() {
 
     LaunchedEffect(Unit) {
         repository.refreshAll()
+        WebDavAutoSync.checkPeriodicSync(context)
         LedgerEventBus.changes.collect {
             repository.refreshAll()
         }
@@ -333,6 +338,8 @@ private fun LspLedgerRootScreen() {
                         transactions = transactions,
                         customRules = customRules,
                         webDavConfig = webDavConfig,
+                        webDavSyncInterval = webDavSyncInterval,
+                        lastWebDavSyncAt = lastWebDavSyncAt,
                         repository = repository,
                         onToggleSilent = { appPrefs.setSilentAutoRecord(it) },
                         onToggleOpaque = { appPrefs.setOverlayOpaque(it) },
@@ -346,7 +353,9 @@ private fun LspLedgerRootScreen() {
                         onOpenCategoryManager = { showCategoryManager = true },
                         onSaveWebDavConfig = { url, user, pass, encPass ->
                             appPrefs.saveWebDavConfig(url, user, pass, encPass)
-                        }
+                        },
+                        onChangeSyncInterval = { appPrefs.setWebDavSyncInterval(it) },
+                        onWebDavSynced = { appPrefs.setLastWebDavSyncAt(it) }
                     )
                 }
             }
@@ -502,6 +511,10 @@ private fun BillsPage(
     onDeleteItem: (Long) -> Unit
 ) {
     val scrollBehavior = MiuixScrollBehavior()
+    var visibleCount by remember { mutableIntStateOf(15) }
+    val shownTransactions = remember(transactions, visibleCount) {
+        transactions.take(visibleCount)
+    }
     Scaffold(
         topBar = {
             TopAppBar(
@@ -534,7 +547,9 @@ private fun BillsPage(
             item(key = "weekly_trend") {
                 WeeklyExpenseTrendCard(daily7Stats = daily7Stats)
             }
-            item(key = "tx_title") { SmallTitle(text = "最近账单 (${transactions.size})") }
+            item(key = "tx_title") {
+                SmallTitle(text = "最近账单（显示 ${shownTransactions.size} / ${transactions.size}）")
+            }
             if (transactions.isEmpty()) {
                 item(key = "tx_empty") {
                     Card(modifier = Modifier.fillMaxWidth()) {
@@ -545,12 +560,40 @@ private fun BillsPage(
                     }
                 }
             } else {
-                items(transactions, key = { it.id }) { item ->
+                items(shownTransactions, key = { it.id }) { item ->
                     TransactionRowCard(
                         item = item,
                         onEdit = { onEditItem(item) },
                         onDelete = { onDeleteItem(item.id) }
                     )
+                }
+                if (transactions.size > 15) {
+                    item(key = "tx_more") {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            if (visibleCount < transactions.size) {
+                                top.yukonga.miuix.kmp.basic.Button(
+                                    onClick = { visibleCount += 30 },
+                                    modifier = Modifier.weight(1f)
+                                ) {
+                                    Text(
+                                        text = "查看更多（还有 ${transactions.size - visibleCount} 条）",
+                                        fontSize = 13.sp
+                                    )
+                                }
+                            }
+                            if (visibleCount > 15) {
+                                top.yukonga.miuix.kmp.basic.Button(
+                                    onClick = { visibleCount = 15 },
+                                    modifier = Modifier.weight(0.6f)
+                                ) {
+                                    Text(text = "收起", fontSize = 13.sp)
+                                }
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -674,12 +717,16 @@ private fun SettingsPage(
     transactions: List<TransactionItem>,
     customRules: List<CustomRuleEntity>,
     webDavConfig: WebDavConfig,
+    webDavSyncInterval: WebDavSyncInterval,
+    lastWebDavSyncAt: Long,
     repository: LedgerRepository,
     onToggleSilent: (Boolean) -> Unit,
     onToggleOpaque: (Boolean) -> Unit,
     onOpenOverlaySettings: () -> Unit,
     onOpenCategoryManager: () -> Unit,
-    onSaveWebDavConfig: (String, String, String, String) -> Unit
+    onSaveWebDavConfig: (String, String, String, String) -> Unit,
+    onChangeSyncInterval: (WebDavSyncInterval) -> Unit,
+    onWebDavSynced: (Long) -> Unit
 ) {
     val scrollBehavior = MiuixScrollBehavior()
     Scaffold(
@@ -746,7 +793,11 @@ private fun SettingsPage(
                     transactions = transactions,
                     customRules = customRules,
                     webDavConfig = webDavConfig,
-                    onSaveWebDavConfig = onSaveWebDavConfig
+                    webDavSyncInterval = webDavSyncInterval,
+                    lastWebDavSyncAt = lastWebDavSyncAt,
+                    onSaveWebDavConfig = onSaveWebDavConfig,
+                    onChangeSyncInterval = onChangeSyncInterval,
+                    onWebDavSynced = onWebDavSynced
                 )
             }
         }

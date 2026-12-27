@@ -33,6 +33,7 @@ import com.lspledger.app.data.CustomRuleEntity
 import com.lspledger.app.data.LedgerRepository
 import com.lspledger.app.data.TransactionItem
 import com.lspledger.app.data.WebDavConfig
+import com.lspledger.app.data.WebDavSyncInterval
 import com.lspledger.app.sync.BackupCrypto
 import com.lspledger.app.sync.BillTransferManager
 import com.lspledger.app.sync.SyncResult
@@ -58,7 +59,11 @@ fun DataSyncSection(
     transactions: List<TransactionItem>,
     customRules: List<CustomRuleEntity>,
     webDavConfig: WebDavConfig,
-    onSaveWebDavConfig: (url: String, user: String, pass: String, encPass: String) -> Unit
+    webDavSyncInterval: WebDavSyncInterval,
+    lastWebDavSyncAt: Long,
+    onSaveWebDavConfig: (url: String, user: String, pass: String, encPass: String) -> Unit,
+    onChangeSyncInterval: (WebDavSyncInterval) -> Unit,
+    onWebDavSynced: (Long) -> Unit
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -218,10 +223,15 @@ fun DataSyncSection(
                     )
                 )
         ) {
+            val lastSyncHint = if (lastWebDavSyncAt > 0L) {
+                " · 上次同步 ${formatTimeShort(lastWebDavSyncAt)}"
+            } else {
+                ""
+            }
             BasicComponent(
                 title = "WebDAV 与备份加密密码配置",
                 summary = if (webDavConfig.isConfigured) {
-                    "已配置 WebDAV（${webDavConfig.username}）· 点击展开编辑"
+                    "已配置 WebDAV$lastSyncHint · 点击展开编辑"
                 } else {
                     "点击展开配置坚果云 / 自建 WebDAV 与 AES-256 加密密码"
                 },
@@ -291,6 +301,25 @@ fun DataSyncSection(
                 modifier = Modifier.padding(14.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
+                Text(
+                    text = "自动云同步频率",
+                    fontSize = 12.sp,
+                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary
+                )
+                MiuixSegmentedSwitch(
+                    options = WebDavSyncInterval.entries.map { it.label },
+                    selectedIndex = WebDavSyncInterval.entries.indexOf(webDavSyncInterval).coerceAtLeast(0),
+                    onSelect = { idx ->
+                        val chosen = WebDavSyncInterval.entries.getOrElse(idx) { WebDavSyncInterval.MANUAL }
+                        onChangeSyncInterval(chosen)
+                        statusMsg = when (chosen) {
+                            WebDavSyncInterval.MANUAL -> "已切换为仅手动同步"
+                            WebDavSyncInterval.ON_CHANGE -> "已开启：每次记账后后台静默同步（5 秒防抖，不卡顿）"
+                            WebDavSyncInterval.DAILY -> "已开启：每 24 小时自动后台同步一次"
+                            WebDavSyncInterval.WEEKLY -> "已开启：每 7 天自动后台同步一次"
+                        }
+                    }
+                )
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -339,7 +368,10 @@ fun DataSyncSection(
                                     SyncResult.Failure("加密或上传失败：${t.message}")
                                 }
                                 statusMsg = when (res) {
-                                    is SyncResult.Success -> res.message
+                                    is SyncResult.Success -> {
+                                        onWebDavSynced(System.currentTimeMillis())
+                                        res.message
+                                    }
                                     is SyncResult.Failure -> res.message
                                 }
                                 busy = false

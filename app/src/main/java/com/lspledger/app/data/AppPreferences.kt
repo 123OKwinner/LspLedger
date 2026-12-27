@@ -27,6 +27,18 @@ data class AiConfig(
         get() = baseUrl.isNotBlank() && model.isNotBlank() && apiKey.isNotBlank()
 }
 
+enum class WebDavSyncInterval(val code: Int, val label: String) {
+    MANUAL(0, "仅手动"),
+    ON_CHANGE(1, "记账即同步"),
+    DAILY(2, "每天"),
+    WEEKLY(3, "每周");
+
+    companion object {
+        fun fromCode(code: Int): WebDavSyncInterval =
+            entries.firstOrNull { it.code == code } ?: MANUAL
+    }
+}
+
 data class WebDavConfig(
     val url: String = "https://dav.jianguoyun.com/dav/LspLedger/",
     val username: String = "",
@@ -57,6 +69,14 @@ class AppPreferences(context: Context) {
 
     private val _webDavConfig = MutableStateFlow(loadWebDavConfig())
     val webDavConfig: StateFlow<WebDavConfig> = _webDavConfig.asStateFlow()
+
+    private val _webDavSyncInterval = MutableStateFlow(
+        WebDavSyncInterval.fromCode(prefs.getInt(KEY_WEBDAV_SYNC_INTERVAL, WebDavSyncInterval.MANUAL.code))
+    )
+    val webDavSyncInterval: StateFlow<WebDavSyncInterval> = _webDavSyncInterval.asStateFlow()
+
+    private val _lastWebDavSyncAt = MutableStateFlow(prefs.getLong(KEY_LAST_WEBDAV_SYNC_AT, 0L))
+    val lastWebDavSyncAt: StateFlow<Long> = _lastWebDavSyncAt.asStateFlow()
 
     fun setSilentAutoRecord(enabled: Boolean) {
         prefs.edit().putBoolean(KEY_SILENT_AUTO, enabled).apply()
@@ -128,6 +148,21 @@ class AppPreferences(context: Context) {
         encryptPassword = KeystoreSecretBox.decrypt(prefs.getString(KEY_BACKUP_ENC_PASS, "") ?: "")
     )
 
+    fun setWebDavSyncInterval(interval: WebDavSyncInterval) {
+        prefs.edit().putInt(KEY_WEBDAV_SYNC_INTERVAL, interval.code).apply()
+        _webDavSyncInterval.value = interval
+    }
+
+    fun getWebDavSyncInterval(): WebDavSyncInterval =
+        WebDavSyncInterval.fromCode(prefs.getInt(KEY_WEBDAV_SYNC_INTERVAL, WebDavSyncInterval.MANUAL.code))
+
+    fun setLastWebDavSyncAt(timestampMs: Long) {
+        prefs.edit().putLong(KEY_LAST_WEBDAV_SYNC_AT, timestampMs).apply()
+        _lastWebDavSyncAt.value = timestampMs
+    }
+
+    fun getLastWebDavSyncAt(): Long = prefs.getLong(KEY_LAST_WEBDAV_SYNC_AT, 0L)
+
     companion object {
         private const val KEY_SILENT_AUTO = "silent_auto_record"
         private const val KEY_OVERLAY_OPAQUE = "overlay_opaque"
@@ -141,6 +176,8 @@ class AppPreferences(context: Context) {
         private const val KEY_WEBDAV_USER = "webdav_user"
         private const val KEY_WEBDAV_PASS = "webdav_pass"
         private const val KEY_BACKUP_ENC_PASS = "backup_enc_pass"
+        private const val KEY_WEBDAV_SYNC_INTERVAL = "webdav_sync_interval"
+        private const val KEY_LAST_WEBDAV_SYNC_AT = "last_webdav_sync_at"
         const val HIGH_CONFIDENCE_THRESHOLD = 0.85f
     }
 }

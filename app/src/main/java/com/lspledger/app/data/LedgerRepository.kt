@@ -14,7 +14,8 @@ import java.util.Locale
 
 class LedgerRepository(context: Context) {
 
-    private val dbHelper = LedgerDatabaseHelper(context)
+    private val appContext = context.applicationContext
+    private val dbHelper = LedgerDatabaseHelper(appContext)
 
     private val _categories = MutableStateFlow<List<CategoryEntity>>(emptyList())
     val categories: StateFlow<List<CategoryEntity>> = _categories.asStateFlow()
@@ -125,6 +126,7 @@ class LedgerRepository(context: Context) {
         val id = db.insert("transactions", null, values)
         if (notify) {
             LedgerEventBus.notifyChanged()
+            com.lspledger.app.sync.WebDavAutoSync.scheduleOnDataChanged(appContext)
         }
         return id
     }
@@ -412,6 +414,8 @@ class LedgerRepository(context: Context) {
         }
         return list
     }
+
+    fun queryTransactionsSync(): List<TransactionItem> = queryTransactions()
 
     private fun queryTransactions(): List<TransactionItem> {
         val db = dbHelper.readableDatabase
