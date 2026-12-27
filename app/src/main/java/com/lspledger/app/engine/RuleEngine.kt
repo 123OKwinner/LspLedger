@@ -144,15 +144,24 @@ class LocalKotlinRuleEngine : RuleEngine {
         jsonCentsRegex.find(text)?.groupValues?.getOrNull(1)?.toLongOrNull()?.let { cents ->
             if (cents > 0L) return cents
         }
-        // 2. Raw JSON yuan fee field (e.g. WeChat Remittance "fee":0.01)
-        jsonYuanFeeRegex.find(text)?.groupValues?.getOrNull(1)?.toDoubleOrNull()?.let { yuan ->
-            if (yuan > 0.0) return (yuan * 100.0).roundToLong()
+        // 2. Raw JSON fee field: decimal means yuan ("0.01"), integer means fen/cents (1 -> ¥0.01)
+        jsonYuanFeeRegex.find(text)?.groupValues?.getOrNull(1)?.let { feeStr ->
+            val parsedCents = if (feeStr.contains('.')) {
+                ((feeStr.toDoubleOrNull() ?: 0.0) * 100.0).roundToLong()
+            } else {
+                feeStr.toLongOrNull() ?: 0L
+            }
+            if (parsedCents > 0L) return parsedCents
         }
-        // 3. Standard text / XML currency patterns
-        val searchArea = text.substringAfter(" | ", text)
+        // 3. Standard text / XML currency patterns (prefer body after " | ", fallback to full text without [HEADER])
+        val withoutHeader = text.replace(Regex("^\\[[^\\]]+\\]\\s*"), "")
+        val searchArea = withoutHeader.substringAfter(" | ", withoutHeader)
         val match = currencyPrefixRegex.find(searchArea)
             ?: currencySuffixRegex.find(searchArea)
             ?: billVerbAmountRegex.find(searchArea)
+            ?: currencyPrefixRegex.find(withoutHeader)
+            ?: currencySuffixRegex.find(withoutHeader)
+            ?: billVerbAmountRegex.find(withoutHeader)
             ?: return null
         val yuan = match.groupValues.getOrNull(1)?.toDoubleOrNull() ?: return null
         if (yuan <= 0.0) return null

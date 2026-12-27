@@ -28,8 +28,8 @@ data class AiConfig(
 }
 
 enum class LocalAiBackend(val code: Int, val label: String) {
-    PLAN_B_SEMANTIC(0, "方案 B · 轻量语义"),
-    PLAN_C_SLM(1, "方案 C · Qwen 0.5B");
+    PLAN_B_SEMANTIC(0, "方案 A · BGE 语义"),
+    PLAN_C_SLM(1, "方案 B · Qwen 0.5B");
 
     companion object {
         fun fromCode(code: Int): LocalAiBackend =
@@ -68,14 +68,14 @@ class AppPreferences(context: Context) {
     private val _overlayOpaque = MutableStateFlow(prefs.getBoolean(KEY_OVERLAY_OPAQUE, true))
     val overlayOpaque: StateFlow<Boolean> = _overlayOpaque.asStateFlow()
 
-    private val _localSlmEnabled = MutableStateFlow(prefs.getBoolean(KEY_LOCAL_SLM_ENABLED, false))
+    private val _localSlmEnabled = MutableStateFlow(prefs.getBoolean(KEY_LOCAL_SLM_ENABLED, true))
     val localSlmEnabled: StateFlow<Boolean> = _localSlmEnabled.asStateFlow()
 
-    private val _slmPriorityFirst = MutableStateFlow(prefs.getBoolean(KEY_SLM_PRIORITY_FIRST, false))
+    private val _slmPriorityFirst = MutableStateFlow(prefs.getBoolean(KEY_SLM_PRIORITY_FIRST, true))
     val slmPriorityFirst: StateFlow<Boolean> = _slmPriorityFirst.asStateFlow()
 
     private val _localAiBackend = MutableStateFlow(
-        LocalAiBackend.fromCode(prefs.getInt(KEY_LOCAL_AI_BACKEND, LocalAiBackend.PLAN_C_SLM.code))
+        LocalAiBackend.fromCode(prefs.getInt(KEY_LOCAL_AI_BACKEND, LocalAiBackend.PLAN_B_SEMANTIC.code))
     )
     val localAiBackend: StateFlow<LocalAiBackend> = _localAiBackend.asStateFlow()
 
@@ -112,14 +112,14 @@ class AppPreferences(context: Context) {
         _localSlmEnabled.value = enabled
     }
 
-    fun isLocalSlmEnabled(): Boolean = prefs.getBoolean(KEY_LOCAL_SLM_ENABLED, false)
+    fun isLocalSlmEnabled(): Boolean = prefs.getBoolean(KEY_LOCAL_SLM_ENABLED, true)
 
     fun setSlmPriorityFirst(slmFirst: Boolean) {
         prefs.edit().putBoolean(KEY_SLM_PRIORITY_FIRST, slmFirst).apply()
         _slmPriorityFirst.value = slmFirst
     }
 
-    fun isSlmPriorityFirst(): Boolean = prefs.getBoolean(KEY_SLM_PRIORITY_FIRST, false)
+    fun isSlmPriorityFirst(): Boolean = prefs.getBoolean(KEY_SLM_PRIORITY_FIRST, true)
 
     fun setLocalAiBackend(backend: LocalAiBackend) {
         prefs.edit().putInt(KEY_LOCAL_AI_BACKEND, backend.code).apply()
@@ -127,7 +127,7 @@ class AppPreferences(context: Context) {
     }
 
     fun getLocalAiBackend(): LocalAiBackend =
-        LocalAiBackend.fromCode(prefs.getInt(KEY_LOCAL_AI_BACKEND, LocalAiBackend.PLAN_C_SLM.code))
+        LocalAiBackend.fromCode(prefs.getInt(KEY_LOCAL_AI_BACKEND, LocalAiBackend.PLAN_B_SEMANTIC.code))
 
     fun saveAiConfig(baseUrl: String, model: String, apiKey: String, customHabitPrompt: String = "") {
         val cleanedUrl = baseUrl.trim().trimEnd('/')

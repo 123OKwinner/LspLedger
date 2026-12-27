@@ -172,7 +172,7 @@ private fun LspLedgerRootScreen() {
         listOf(
             NavigationItem("账单", Icons.AutoMirrored.Rounded.ReceiptLong),
             NavigationItem("统计", Icons.Rounded.DonutLarge),
-            NavigationItem("规则 AI", Icons.Rounded.AutoAwesome),
+            NavigationItem("AI 识别", Icons.Rounded.AutoAwesome),
             NavigationItem("设置", Icons.Rounded.Settings)
         )
     }
@@ -306,29 +306,13 @@ private fun LspLedgerRootScreen() {
                         ruleEngine = ruleEngine,
                         aiConfig = aiConfig,
                         localSlmEnabled = localSlmEnabled,
-                        slmPriorityFirst = slmPriorityFirst,
                         localAiBackend = localAiBackend,
                         categories = categories,
-                        customRules = customRules,
                         rawEvents = rawEvents,
-                        correctionLogs = correctionLogs,
                         onToggleLocalSlm = { appPrefs.setLocalSlmEnabled(it) },
-                        onToggleSlmPriority = { appPrefs.setSlmPriorityFirst(it) },
                         onChangeLocalAiBackend = { appPrefs.setLocalAiBackend(it) },
-                        onSaveAiConfig = { url, model, key, habit ->
-                            appPrefs.saveAiConfig(url, model, key, habit)
-                        },
-                        onAddRule = { rule ->
-                            scope.launch { repository.addCustomRule(rule) }
-                        },
-                        onToggleRule = { id, enabled ->
-                            scope.launch { repository.toggleCustomRule(id, enabled) }
-                        },
-                        onDeleteRule = { id ->
-                            scope.launch { repository.deleteCustomRule(id) }
-                        },
-                        onRefreshAll = {
-                            scope.launch { repository.refreshAll() }
+                        onSaveHabitPrompt = { habit ->
+                            appPrefs.saveAiConfig(aiConfig.baseUrl, aiConfig.model, aiConfig.apiKey, habit)
                         }
                     )
 
@@ -652,26 +636,18 @@ private fun RulesAiPage(
     ruleEngine: LocalKotlinRuleEngine,
     aiConfig: AiConfig,
     localSlmEnabled: Boolean,
-    slmPriorityFirst: Boolean,
     localAiBackend: LocalAiBackend,
     categories: List<CategoryEntity>,
-    customRules: List<CustomRuleEntity>,
     rawEvents: List<RawEventItem>,
-    correctionLogs: List<CorrectionLogItem>,
     onToggleLocalSlm: (Boolean) -> Unit,
-    onToggleSlmPriority: (Boolean) -> Unit,
     onChangeLocalAiBackend: (LocalAiBackend) -> Unit,
-    onSaveAiConfig: (String, String, String, String) -> Unit,
-    onAddRule: (CustomRuleEntity) -> Unit,
-    onToggleRule: (Long, Boolean) -> Unit,
-    onDeleteRule: (Long) -> Unit,
-    onRefreshAll: () -> Unit
+    onSaveHabitPrompt: (String) -> Unit
 ) {
     val scrollBehavior = MiuixScrollBehavior()
     Scaffold(
         topBar = {
             TopAppBar(
-                title = "规则与 AI",
+                title = "AI 识别",
                 scrollBehavior = scrollBehavior
             )
         }
@@ -694,20 +670,12 @@ private fun RulesAiPage(
                     ruleEngine = ruleEngine,
                     aiConfig = aiConfig,
                     localSlmEnabled = localSlmEnabled,
-                    slmPriorityFirst = slmPriorityFirst,
                     localAiBackend = localAiBackend,
                     categories = categories,
-                    customRules = customRules,
                     rawEvents = rawEvents,
-                    correctionLogs = correctionLogs,
                     onToggleLocalSlm = onToggleLocalSlm,
-                    onToggleSlmPriority = onToggleSlmPriority,
                     onChangeLocalAiBackend = onChangeLocalAiBackend,
-                    onSaveAiConfig = onSaveAiConfig,
-                    onAddRule = onAddRule,
-                    onToggleRule = onToggleRule,
-                    onDeleteRule = onDeleteRule,
-                    onRefreshAll = onRefreshAll
+                    onSaveHabitPrompt = onSaveHabitPrompt
                 )
             }
         }

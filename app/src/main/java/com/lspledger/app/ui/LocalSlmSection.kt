@@ -48,24 +48,14 @@ import java.util.Locale
 @Composable
 fun LocalSlmCard(
     localSlmEnabled: Boolean,
-    slmPriorityFirst: Boolean,
     localAiBackend: LocalAiBackend,
     onToggleLocalSlm: (Boolean) -> Unit,
-    onToggleSlmPriority: (Boolean) -> Unit,
     onChangeLocalAiBackend: (LocalAiBackend) -> Unit
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
 
-    // Plan C (Qwen2.5-0.5B GGUF) state
-    var slmAvailable by remember { mutableStateOf(LocalSlmEngine.isModelAvailable(context)) }
-    var slmSizeMb by remember { mutableStateOf(LocalSlmEngine.getModelSizeMb(context)) }
-    var slmInMemory by remember { mutableStateOf(LocalSlmEngine.isModelLoadedInMemory()) }
-    var slmDownloading by remember { mutableStateOf(false) }
-    var slmProgress by remember { mutableFloatStateOf(0f) }
-    var slmDownloadText by remember { mutableStateOf("") }
-
-    // Plan B (bge-base-zh-v1.5 ONNX + local self-training head) state
+    // Plan A: bge-base-zh-v1.5 ONNX + local self-training head
     var bgeAvailable by remember { mutableStateOf(BgeOnnxEncoder.isModelAvailable(context)) }
     var bgeSizeMb by remember { mutableStateOf(BgeOnnxEncoder.getModelSizeMb(context)) }
     var bgeInMemory by remember { mutableStateOf(BgeOnnxEncoder.isLoadedInMemory()) }
@@ -76,6 +66,14 @@ fun LocalSlmCard(
     var bgeTrainText by remember { mutableStateOf("") }
     var bgeTrainedCats by remember { mutableStateOf(0) }
     var bgeTrainedSamples by remember { mutableStateOf(0) }
+
+    // Plan B: Qwen2.5-0.5B GGUF via llama.cpp
+    var slmAvailable by remember { mutableStateOf(LocalSlmEngine.isModelAvailable(context)) }
+    var slmSizeMb by remember { mutableStateOf(LocalSlmEngine.getModelSizeMb(context)) }
+    var slmInMemory by remember { mutableStateOf(LocalSlmEngine.isModelLoadedInMemory()) }
+    var slmDownloading by remember { mutableStateOf(false) }
+    var slmProgress by remember { mutableFloatStateOf(0f) }
+    var slmDownloadText by remember { mutableStateOf("") }
 
     fun refreshStatus() {
         slmAvailable = LocalSlmEngine.isModelAvailable(context)
@@ -115,40 +113,38 @@ fun LocalSlmCard(
 
     val currentBackendReady = localAiBackend == LocalAiBackend.PLAN_B_SEMANTIC || slmAvailable
 
-    SmallTitle(text = "本地离线 AI 模型（方案 B / 方案 C 可共存切换）")
+    SmallTitle(text = "第一步 · 选择并启用本地离线 AI")
     Card(modifier = Modifier.fillMaxWidth()) {
+        val titleText = if (localAiBackend == LocalAiBackend.PLAN_B_SEMANTIC) {
+            "方案 A · BGE 中文语义模型（推荐）"
+        } else {
+            "方案 B · Qwen2.5-0.5B 本地大模型"
+        }
         val statusSummary = when (localAiBackend) {
             LocalAiBackend.PLAN_B_SEMANTIC -> if (bgeAvailable) {
                 String.format(
                     Locale.US,
-                    "bge-base-zh-v1.5 已就绪 (%.1f MB) · 已自学习 %d 分类 / %d 条账单",
+                    "已就绪 (%.1f MB) · 已自学习 %d 分类 / %d 条账单 · ~20ms",
                     bgeSizeMb,
                     bgeTrainedCats,
                     bgeTrainedSamples
                 )
             } else {
-                "未下载 bge-base-zh-v1.5 (~102 MB)；未下载时暂用内置 N-gram 兜底"
+                "首次使用请点下方一键下载 (~102 MB)，支持根据你的账单本地自学习"
             }
             LocalAiBackend.PLAN_C_SLM -> buildString {
                 if (!LocalSlmNative.isLibraryLoaded) {
                     append("原生推理库未加载")
                 } else if (slmAvailable) {
-                    append(String.format(Locale.US, "方案 C 模型已就绪 (%.1f MB)", slmSizeMb))
+                    append(String.format(Locale.US, "已就绪 (%.1f MB)", slmSizeMb))
                     append(if (slmInMemory) " · 内存中（空闲2分钟自动释放）" else " · 按需加载")
                 } else {
-                    append("方案 C 未下载模型（约 400 MB）")
+                    append("未下载模型（约 400 MB，通用语义理解，约 1 秒/次）")
                 }
             }
         }
 
-        BasicComponent(
-            title = if (localAiBackend == LocalAiBackend.PLAN_B_SEMANTIC) {
-                "方案 B · bge-base-zh-v1.5 + 本地自训练"
-            } else {
-                "方案 C · ${LocalSlmEngine.MODEL_DISPLAY_NAME}"
-            },
-            summary = statusSummary
-        )
+        BasicComponent(title = titleText, summary = statusSummary)
 
         Column(
             modifier = Modifier
@@ -165,9 +161,9 @@ fun LocalSlmCard(
                     Toast.makeText(
                         context,
                         if (chosen == LocalAiBackend.PLAN_B_SEMANTIC) {
-                            "已切换至方案 B（bge-base-zh-v1.5 语义 + 本地自训练）"
+                            "已切换至方案 A（BGE 语义模型 + 本地自训练）"
                         } else {
-                            "已切换至方案 C（Qwen2.5-0.5B 本地大模型）"
+                            "已切换至方案 B（Qwen2.5-0.5B 本地大模型）"
                         },
                         Toast.LENGTH_SHORT
                     ).show()
@@ -176,18 +172,18 @@ fun LocalSlmCard(
         }
 
         SuperSwitch(
-            title = "启用本地 AI 识别 Hook 账单",
-            summary = "规则未命中时自动交由当前所选本地 AI 识别并弹记账窗",
+            title = "启用本地 AI 自动识别",
+            summary = "微信/支付宝支付后直接由当前模型识别并弹出记账窗口",
             checked = localSlmEnabled && currentBackendReady,
             onCheckedChange = { wantEnable ->
                 if (wantEnable && !currentBackendReady) {
-                    Toast.makeText(context, "方案 C 请先下载模型，或先切换至方案 B", Toast.LENGTH_SHORT).show()
+                    Toast.makeText(context, "请先下载当前方案的模型文件", Toast.LENGTH_SHORT).show()
                     onToggleLocalSlm(false)
                 } else {
                     onToggleLocalSlm(wantEnable)
                     Toast.makeText(
                         context,
-                        if (wantEnable) "已启用本地 AI 识别" else "已切回纯规则引擎",
+                        if (wantEnable) "已启用本地 AI 自动识别" else "已关闭自动识别",
                         Toast.LENGTH_SHORT
                     ).show()
                 }
@@ -200,23 +196,7 @@ fun LocalSlmCard(
                 .padding(horizontal = 16.dp, vertical = 10.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            if (currentBackendReady && localSlmEnabled) {
-                MiuixSegmentedSwitch(
-                    options = listOf("自定义规则优先", "本地 AI 优先"),
-                    selectedIndex = if (slmPriorityFirst) 1 else 0,
-                    onSelect = { idx ->
-                        val slmFirst = idx == 1
-                        onToggleSlmPriority(slmFirst)
-                        Toast.makeText(
-                            context,
-                            if (slmFirst) "已切换：全部账单优先交由本地 AI 识别" else "已切换：自定义规则优先，未命中再走本地 AI",
-                            Toast.LENGTH_SHORT
-                        ).show()
-                    }
-                )
-            }
-
-            // Plan B: bge-base-zh-v1.5 ONNX download + local self-training controls
+            // Plan A: bge-base-zh-v1.5 ONNX + local self-training
             if (localAiBackend == LocalAiBackend.PLAN_B_SEMANTIC) {
                 if (bgeDownloading) {
                     Text(
@@ -269,7 +249,7 @@ fun LocalSlmCard(
                                     onToggleLocalSlm(true)
                                     Toast.makeText(
                                         context,
-                                        "bge-base-zh-v1.5 下载完成！可点「用历史账单本地自训练」",
+                                        "方案 A 下载完成！点「用历史账单本地自训练」即可立刻变聪明",
                                         Toast.LENGTH_LONG
                                     ).show()
                                 } else {
@@ -283,14 +263,14 @@ fun LocalSlmCard(
                         },
                         modifier = Modifier.fillMaxWidth()
                     ) {
-                        Text(text = "一键下载 bge-base-zh-v1.5 (~102MB)", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                        Text(text = "一键下载方案 A 模型 (~102MB)", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
                     }
                 } else {
                     Button(
                         onClick = {
                             if (bgeTraining) return@Button
                             bgeTraining = true
-                            bgeTrainText = "正在编码你的历史账单并更新本地分类头..."
+                            bgeTrainText = "正在学习你的历史账单..."
                             scope.launch {
                                 val count = withContext(Dispatchers.IO) {
                                     BgeOnlineClassifier.trainFromHistorySync(context) { done, total ->
@@ -310,7 +290,7 @@ fun LocalSlmCard(
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Text(
-                            text = if (bgeTraining) bgeTrainText.ifBlank { "本地自训练中..." } else "用历史账单本地自训练分类头",
+                            text = if (bgeTraining) bgeTrainText.ifBlank { "本地自训练中..." } else "用历史账单本地自训练",
                             fontSize = 13.sp,
                             fontWeight = FontWeight.SemiBold
                         )
@@ -330,12 +310,12 @@ fun LocalSlmCard(
                                         if (bgeInMemory) {
                                             withContext(Dispatchers.IO) { BgeOnnxEncoder.unloadModel() }
                                             refreshStatus()
-                                            Toast.makeText(context, "已释放 BGE 内存", Toast.LENGTH_SHORT).show()
+                                            Toast.makeText(context, "已释放内存", Toast.LENGTH_SHORT).show()
                                         } else {
-                                            Toast.makeText(context, "正在预热加载 BGE...", Toast.LENGTH_SHORT).show()
+                                            Toast.makeText(context, "正在预热加载...", Toast.LENGTH_SHORT).show()
                                             val ok = withContext(Dispatchers.IO) { BgeOnnxEncoder.ensureLoadedSync(context) }
                                             refreshStatus()
-                                            Toast.makeText(context, if (ok) "BGE 已预热加载" else "加载失败", Toast.LENGTH_SHORT).show()
+                                            Toast.makeText(context, if (ok) "已预热加载" else "加载失败", Toast.LENGTH_SHORT).show()
                                         }
                                     }
                                 }
@@ -356,13 +336,13 @@ fun LocalSlmCard(
                                 .clickable(enabled = !bgeTraining) {
                                     BgeOnnxEncoder.deleteModel(context)
                                     refreshStatus()
-                                    Toast.makeText(context, "已删除 BGE 模型文件", Toast.LENGTH_SHORT).show()
+                                    Toast.makeText(context, "已删除方案 A 模型", Toast.LENGTH_SHORT).show()
                                 }
                                 .padding(vertical = 10.dp),
                             contentAlignment = Alignment.Center
                         ) {
                             Text(
-                                text = "删除 BGE 模型",
+                                text = "删除模型",
                                 fontSize = 13.sp,
                                 fontWeight = FontWeight.Medium,
                                 color = LedgerColors.ExpenseRed
@@ -372,7 +352,7 @@ fun LocalSlmCard(
                 }
             }
 
-            // Plan C: Qwen2.5-0.5B GGUF download / memory management controls
+            // Plan B: Qwen2.5-0.5B GGUF
             if (localAiBackend == LocalAiBackend.PLAN_C_SLM) {
                 if (slmDownloading) {
                     Text(
@@ -427,7 +407,7 @@ fun LocalSlmCard(
                                     refreshStatus()
                                     if (res.isSuccess) {
                                         onToggleLocalSlm(true)
-                                        Toast.makeText(context, "本地模型下载完成，已自动启用", Toast.LENGTH_SHORT).show()
+                                        Toast.makeText(context, "方案 B 模型下载完成，已自动启用", Toast.LENGTH_SHORT).show()
                                     } else {
                                         Toast.makeText(
                                             context,
@@ -439,7 +419,7 @@ fun LocalSlmCard(
                             },
                             modifier = Modifier.weight(1.3f)
                         ) {
-                            Text(text = "一键下载模型", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                            Text(text = "一键下载方案 B (~400MB)", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
                         }
 
                         Button(
@@ -497,7 +477,7 @@ fun LocalSlmCard(
                                 .clickable {
                                     LocalSlmEngine.deleteModel(context)
                                     refreshStatus()
-                                    Toast.makeText(context, "已删除方案 C 模型文件", Toast.LENGTH_SHORT).show()
+                                    Toast.makeText(context, "已删除方案 B 模型", Toast.LENGTH_SHORT).show()
                                 }
                                 .padding(vertical = 10.dp),
                             contentAlignment = Alignment.Center

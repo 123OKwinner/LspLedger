@@ -153,8 +153,10 @@ class WeChatNetSceneHookStrategy(
                             if (json != null && json.length() > 0) {
                                 val cls = method.declaringClass.simpleName
                                 val raw = formatRemitPayload(cls, json)
-                                module.log(Log.INFO, TAG, "event=wechat_remit_hit cls=$cls len=${raw.length}")
-                                dispatchToIngest("WECHAT_REMIT", raw)
+                                if (raw != null) {
+                                    module.log(Log.INFO, TAG, "event=wechat_remit_hit cls=$cls len=${raw.length}")
+                                    dispatchToIngest("WECHAT_REMIT", raw)
+                                }
                             }
                         } catch (t: Throwable) {
                             module.log(Log.WARN, TAG, "event=wechat_remit_inspect_error", t)
@@ -247,17 +249,36 @@ class WeChatNetSceneHookStrategy(
         }
     }
 
-    private fun formatRemitPayload(cls: String, json: JSONObject): String {
+    private fun formatRemitPayload(cls: String, json: JSONObject): String? {
+        // Ignore pre-payment QR code scan queries where fee is 0 and no transaction status exists
+        val feeRaw = json.opt("fee")?.toString()?.trim().orEmpty()
+        val feeCents: Long = when {
+            feeRaw.isEmpty() -> 0L
+            feeRaw.contains('.') -> ((feeRaw.toDoubleOrNull() ?: 0.0) * 100.0).toLong()
+            else -> feeRaw.toLongOrNull() ?: 0L
+        }
+        val transStatus = json.optInt("trans_status", -1)
+        if (feeCents <= 0L && transStatus < 0) {
+            return null
+        }
+
         val hasIsPayer = json.has("is_payer")
         val isPayer = json.optBoolean("is_payer", false)
-        val statusName = json.optString("trans_status_name")
+        val statusName = json.optString("trans_status_name").ifBlank { json.optString("status_desc") }
+        val isPending = transStatus == 2000 || statusName.contains("待")
         val rawName = if (isPayer) json.optString("receiver_name") else json.optString("payer_name")
         val chatUser = WeChatRuntimeCache.resolveUser(rawName)
         val payTools = WeChatRuntimeCache.getPayTools()
         val direction = when {
+            isPending -> "收到微信转账待收款"
             !hasIsPayer -> "微信转账"
             isPayer -> "微信转账转出"
             else -> "微信转账已收款"
+        }
+        val amountStr = if (feeCents > 0L) {
+            String.format(java.util.Locale.US, "¥%.2f", feeCents / 100.0)
+        } else {
+            ""
         }
         return buildString {
             append("[WECHAT_REMIT $cls")
@@ -265,6 +286,7 @@ class WeChatNetSceneHookStrategy(
             if (payTools.isNotEmpty()) append(" payTools=$payTools")
             append("]\n")
             append(direction)
+            if (amountStr.isNotEmpty()) append(" | $amountStr")
             if (statusName.isNotEmpty()) append(" | $statusName")
             if (chatUser.isNotEmpty()) append(" | 对方:$chatUser")
             if (payTools.isNotEmpty()) append(" | 方式:$payTools")

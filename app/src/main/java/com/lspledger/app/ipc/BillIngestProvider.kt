@@ -78,13 +78,9 @@ class BillIngestProvider : ContentProvider() {
             return result
         }
 
-        // Priority pipeline:
-        // - If Local AI is enabled and model is ready:
-        //   * In "Local AI First" mode: always hand over completely to Local AI (amount + type + category + note)
-        //   * In "Custom Rule First" mode: if custom rule missed OR regex failed to extract amount, hand over completely to Local AI
+        // Pure Local AI recognition pipeline (Plan A: BGE Semantic / Plan B: Qwen 0.5B)
         val shouldUseLocalSlm = prefs.isLocalSlmEnabled() &&
-            LocalSlmEngine.isSelectedBackendReady(ctx) &&
-            (prefs.isSlmPriorityFirst() || !match.isCustomRule || amountCents == null || amountCents <= 0L)
+            LocalSlmEngine.isSelectedBackendReady(ctx)
 
         if (shouldUseLocalSlm) {
             val categories = repo.queryCategoriesSync()
