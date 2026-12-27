@@ -350,10 +350,14 @@ class FloatingConfirmService : Service() {
         // Category 4-column grid (shows all categories at once without horizontal scrolling)
         val gridContainer = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(0, 0, 0, dp(4))
+            clipChildren = false
+            clipToPadding = false
+            setPadding(dp(2), dp(2), dp(2), dp(6))
         }
         val gridScroll = ScrollView(this).apply {
             isVerticalScrollBarEnabled = false
+            clipChildren = false
+            clipToPadding = false
             addView(gridContainer)
         }
         sheet.addView(
@@ -397,6 +401,8 @@ class FloatingConfirmService : Service() {
             rows.forEachIndexed { rowIdx, rowCats ->
                 val rowLayout = LinearLayout(this).apply {
                     orientation = LinearLayout.HORIZONTAL
+                    clipChildren = false
+                    clipToPadding = false
                     layoutParams = LinearLayout.LayoutParams(
                         LinearLayout.LayoutParams.MATCH_PARENT,
                         LinearLayout.LayoutParams.WRAP_CONTENT
@@ -441,11 +447,7 @@ class FloatingConfirmService : Service() {
                         background = GradientDrawable().apply {
                             setColor(cellBgColor)
                             cornerRadius = dp(16).toFloat()
-                            setStroke(dp(1), cellStrokeColor)
-                        }
-                        if (isSelected) {
-                            scaleX = 1.03f
-                            scaleY = 1.03f
+                            setStroke(if (isSelected) dp(2) else dp(1), cellStrokeColor)
                         }
                         setOnClickListener { v ->
                             v.performHapticFeedback(android.view.HapticFeedbackConstants.CLOCK_TICK)
