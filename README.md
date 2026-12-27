@@ -73,3 +73,7 @@ git clone https://github.com/ggml-org/llama.cpp third_party/llama.cpp
 ```
 
 生成的 APK 位于 `app/build/outputs/apk/release/app-release.apk`。
+
+## 致谢与参考
+
+本项目的思路与部分实现参考了 [AutoAccounting](https://github.com/AutoAccountingOrg/AutoAccounting)，灵感来源于该项目，特此致谢。
