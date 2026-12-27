@@ -112,78 +112,48 @@ class BillIngestProvider : ContentProvider() {
                     confidence = 0.90f,
                     status = "PENDING_OVERLAY_SLM"
                 )
-                val reqId = System.nanoTime()
-                val gate = Any()
-                var popupOpened = false
-                var earlySlmResult: com.lspledger.app.engine.LocalSlmResult? = null
-
-                // Elevate process via active Service BEFORE returning from ContentProvider so HyperOS GreezeManager cannot freeze AI
-                FloatingConfirmService.acquireAiKeepAlive(ctx)
-
-                // Start AI immediately at t=0ms
-                slmExecutor.execute {
-                    val slm = try {
-                        LocalSlmEngine.parseBillWithSelectedBackend(
-                            context = ctx,
-                            source = source,
-                            rawText = rawText,
-                            categories = categories,
-                            customHabitPrompt = habitPrompt
-                        )
-                    } finally {
-                        FloatingConfirmService.releaseAiKeepAlive(ctx)
-                    }
-                    AppLogStore.log(
-                        ctx,
-                        "AI",
-                        "src=$source headstart ok=${slm.ok} ${slm.recordType.dbValue} cat=${slm.category} ${slm.latencyMs}ms"
-                    )
-                    val shouldDeliver = synchronized(gate) {
-                        if (popupOpened) {
-                            true
-                        } else {
-                            earlySlmResult = slm
-                            false
-                        }
-                    }
-                    if (shouldDeliver) {
-                        PendingAiTracker.deliver(reqId, slm)
-                    }
+                // Run AI inside the active Binder call (all Xposed hooks dispatch on background executors)
+                // so HyperOS GreezeManager CANNOT freeze LspLedger mid-inference!
+                val t0 = System.currentTimeMillis()
+                val slm = LocalSlmEngine.parseBillWithSelectedBackend(
+                    context = ctx,
+                    source = source,
+                    rawText = rawText,
+                    categories = categories,
+                    customHabitPrompt = habitPrompt
+                )
+                AppLogStore.log(
+                    ctx,
+                    "AI",
+                    "src=$source sync_binder ok=${slm.ok} ${slm.recordType.dbValue} cat=${slm.category} ${slm.latencyMs}ms"
+                )
+                val elapsed = System.currentTimeMillis() - t0
+                if (elapsed < OVERLAY_HEADSTART_DELAY_MS) {
+                    runCatching { Thread.sleep(OVERLAY_HEADSTART_DELAY_MS - elapsed) }
                 }
-
-                // Gracefully open bottom sheet after 1200ms so payment app animation finishes cleanly
-                mainHandler.postDelayed({
-                    val done = synchronized(gate) {
-                        if (popupOpened) return@postDelayed
-                        popupOpened = true
-                        earlySlmResult
-                    }
-                    if (done != null && done.ok) {
-                        val finalAmt = done.amountCents?.takeIf { it > 0L } ?: amountCents
-                        val summaryText = done.note.ifBlank { rawText }
-                        FloatingConfirmService.show(
-                            context = ctx,
-                            source = source,
-                            rawText = summaryText,
-                            amountCents = finalAmt,
-                            type = done.recordType,
-                            suggestedCategory = done.category
-                        )
-                    } else {
-                        FloatingConfirmService.show(
-                            context = ctx,
-                            source = source,
-                            rawText = rawText,
-                            amountCents = amountCents,
-                            type = instantType,
-                            suggestedCategory = initialCat,
-                            pendingAiRequestId = reqId
-                        )
-                    }
-                }, OVERLAY_HEADSTART_DELAY_MS)
-
+                if (slm.ok) {
+                    val finalAmt = slm.amountCents?.takeIf { it > 0L } ?: amountCents
+                    val summaryText = slm.note.ifBlank { rawText }
+                    FloatingConfirmService.show(
+                        context = ctx,
+                        source = source,
+                        rawText = summaryText,
+                        amountCents = finalAmt,
+                        type = slm.recordType,
+                        suggestedCategory = slm.category
+                    )
+                } else {
+                    FloatingConfirmService.show(
+                        context = ctx,
+                        source = source,
+                        rawText = rawText,
+                        amountCents = amountCents,
+                        type = instantType,
+                        suggestedCategory = initialCat
+                    )
+                }
                 result.putBoolean(KEY_OK, true)
-                result.putString(KEY_STATUS, "SLM_HEADSTART_DELAYED_OVERLAY")
+                result.putString(KEY_STATUS, "SLM_SYNC_OVERLAY_SHOWN")
                 return result
             }
 
@@ -290,24 +260,11 @@ class BillIngestProvider : ContentProvider() {
                 }
             }
 
-            if (isFastPlanB) {
-                // Plan B (~20ms): run inside active Binder call so HyperOS cannot freeze process before popup opens
-                runSlmBlock()
-                result.putBoolean(KEY_OK, true)
-                result.putString(KEY_STATUS, "SLM_PLAN_B_DONE")
-            } else {
-                // Elevate process via active Service BEFORE returning from ContentProvider so HyperOS GreezeManager cannot freeze AI
-                FloatingConfirmService.acquireAiKeepAlive(ctx)
-                slmExecutor.execute {
-                    try {
-                        runSlmBlock()
-                    } finally {
-                        FloatingConfirmService.releaseAiKeepAlive(ctx)
-                    }
-                }
-                result.putBoolean(KEY_OK, true)
-                result.putString(KEY_STATUS, "SLM_ASYNC_PROCESSING")
-            }
+            // Run inside the active Binder call (all Xposed hooks dispatch on dedicated background executors)
+            // so HyperOS GreezeManager CANNOT freeze LspLedger before AI finishes & opens the overlay/Toast!
+            runSlmBlock()
+            result.putBoolean(KEY_OK, true)
+            result.putString(KEY_STATUS, "SLM_SYNC_DONE")
             return result
         }
 
