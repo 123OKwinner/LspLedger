@@ -410,6 +410,7 @@ fun OnboardingOverlay(
                                 MiuixSegmentedSwitch(
                                     options = listOf("手动弹窗确认", "全自动记账 (Toast)"),
                                     selectedIndex = if (autoRecordToastOnly) 1 else 0,
+                                    accentColor = LedgerColors.IncomeGreen,
                                     onSelect = { idx -> onToggleAutoRecordToastOnly(idx == 1) }
                                 )
                                 Text(

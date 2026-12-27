@@ -2,15 +2,14 @@ package com.lspledger.app.ui
 
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.isSystemInDarkTheme
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
@@ -29,8 +28,13 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -39,6 +43,7 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import kotlin.math.abs
 
 private val hexColorCache = java.util.concurrent.ConcurrentHashMap<String, Color>()
 private val shortTimeFormat = object : ThreadLocal<SimpleDateFormat>() {
@@ -88,6 +93,12 @@ fun GlassSheetHandle(modifier: Modifier = Modifier) {
     )
 }
 
+/**
+ * Liquid Glass Q-bouncy segmented switch shared across all tabs & sheets:
+ * - Translucent glass track with top-lit specular rim
+ * - Bouncy spring sliding liquid droplet with velocity-coupled squash & stretch
+ * - Subtle text pop + crisp haptic tick on selection
+ */
 @Composable
 fun MiuixSegmentedSwitch(
     options: List<String>,
@@ -97,34 +108,85 @@ fun MiuixSegmentedSwitch(
     accentColor: Color = MiuixTheme.colorScheme.primary
 ) {
     if (options.isEmpty()) return
+    val isDark = isSystemInDarkTheme()
+    val haptic = LocalHapticFeedback.current
     val safeIndex = selectedIndex.coerceIn(0, options.lastIndex)
+
+    val animatedPos by animateFloatAsState(
+        targetValue = safeIndex.toFloat(),
+        animationSpec = spring(
+            dampingRatio = 0.56f,
+            stiffness = 360f
+        ),
+        label = "seg_liquid_pos"
+    )
+    val motion = abs(animatedPos - safeIndex.toFloat())
+    val stretchX = 1f + (motion * 0.14f).coerceAtMost(0.16f)
+    val squashY = 1f - (motion * 0.08f).coerceAtMost(0.08f)
+
+    val trackBg = if (isDark) {
+        Color.White.copy(alpha = 0.06f)
+    } else {
+        Color.Black.copy(alpha = 0.045f)
+    }
+    val trackRim = Brush.verticalGradient(
+        colors = if (isDark) {
+            listOf(Color.White.copy(alpha = 0.18f), Color.White.copy(alpha = 0.04f))
+        } else {
+            listOf(Color.Black.copy(alpha = 0.06f), Color.White.copy(alpha = 0.70f))
+        }
+    )
+    val dropletFill = Brush.verticalGradient(
+        colors = if (isDark) {
+            listOf(
+                accentColor.copy(alpha = 0.32f),
+                accentColor.copy(alpha = 0.16f)
+            )
+        } else {
+            listOf(
+                Color.White.copy(alpha = 0.92f),
+                accentColor.copy(alpha = 0.16f)
+            )
+        }
+    )
+    val dropletRim = Brush.verticalGradient(
+        colors = if (isDark) {
+            listOf(Color.White.copy(alpha = 0.34f), accentColor.copy(alpha = 0.22f))
+        } else {
+            listOf(Color.White.copy(alpha = 0.98f), accentColor.copy(alpha = 0.26f))
+        }
+    )
 
     BoxWithConstraints(
         modifier = modifier
             .fillMaxWidth()
-            .height(42.dp)
-            .clip(RoundedCornerShape(14.dp))
-            .background(MiuixTheme.colorScheme.surfaceContainer)
+            .height(44.dp)
+            .clip(RoundedCornerShape(999.dp))
+            .background(trackBg)
+            .border(width = 0.8.dp, brush = trackRim, shape = RoundedCornerShape(999.dp))
             .padding(4.dp)
     ) {
         val segmentWidth = maxWidth / options.size
-        val indicatorOffset by animateDpAsState(
-            targetValue = segmentWidth * safeIndex,
-            animationSpec = spring(
-                dampingRatio = Spring.DampingRatioNoBouncy,
-                stiffness = Spring.StiffnessMedium
-            ),
-            label = "seg_slide"
-        )
 
-        // Single sliding pill tinted with accentColor (default HyperOS blue; green for key AI/sync selectors)
+        // Q-bouncy liquid glass sliding droplet
         Box(
             modifier = Modifier
-                .offset(x = indicatorOffset)
+                .offset(x = segmentWidth * animatedPos)
                 .width(segmentWidth)
                 .fillMaxHeight()
-                .clip(RoundedCornerShape(10.dp))
-                .background(accentColor.copy(alpha = 0.16f))
+                .graphicsLayer {
+                    scaleX = stretchX
+                    scaleY = squashY
+                }
+                .shadow(
+                    elevation = if (isDark) 4.dp else 6.dp,
+                    shape = RoundedCornerShape(999.dp),
+                    ambientColor = accentColor.copy(alpha = 0.18f),
+                    spotColor = accentColor.copy(alpha = 0.22f)
+                )
+                .clip(RoundedCornerShape(999.dp))
+                .background(dropletFill)
+                .border(width = 0.9.dp, brush = dropletRim, shape = RoundedCornerShape(999.dp))
         )
 
         Row(
@@ -143,14 +205,28 @@ fun MiuixSegmentedSwitch(
                     animationSpec = tween(durationMillis = 160, easing = FastOutSlowInEasing),
                     label = "seg_text_$index"
                 )
+                val textScale by animateFloatAsState(
+                    targetValue = if (selected) 1.04f else 0.98f,
+                    animationSpec = spring(
+                        dampingRatio = 0.48f,
+                        stiffness = 420f
+                    ),
+                    label = "seg_scale_$index"
+                )
                 Box(
                     modifier = Modifier
                         .weight(1f)
                         .fillMaxHeight()
+                        .clip(RoundedCornerShape(999.dp))
                         .clickable(
                             interactionSource = remember { MutableInteractionSource() },
                             indication = null
-                        ) { onSelect(index) },
+                        ) {
+                            if (!selected) {
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            }
+                            onSelect(index)
+                        },
                     contentAlignment = Alignment.Center
                 ) {
                     Text(
@@ -159,7 +235,11 @@ fun MiuixSegmentedSwitch(
                         fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
                         color = textColor,
                         maxLines = 1,
-                        softWrap = false
+                        softWrap = false,
+                        modifier = Modifier.graphicsLayer {
+                            scaleX = textScale
+                            scaleY = textScale
+                        }
                     )
                 }
             }
