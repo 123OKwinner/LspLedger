@@ -294,8 +294,9 @@ object LocalSlmEngine {
     }
 
     /**
-     * Synchronous single-shot bill recognition using local Qwen2.5 (0.5B or 1.5B Q4_0).
-     * Uses KV-cache prefix reuse + compact pipe output + deterministic direction guardrail.
+     * Synchronous single-shot bill recognition using local Qwen2.5 (1.5B or 3B Q4_0).
+     * Clean, principled design: code only strips XML/JSON noise & translates objective protocol fields
+     * (like WCDB isSend=1); the LLM autonomously decides Expense/Income direction, amount, and category.
      */
     fun parseBillSync(
         context: Context,
@@ -349,27 +350,28 @@ object LocalSlmEngine {
 
         val shopCat = expenseNames.firstOrNull { it == "购物" } ?: expenseNames.first()
         val funCat = expenseNames.firstOrNull { it == "娱乐" } ?: expenseNames.first()
-        val trafficCat = expenseNames.firstOrNull { it == "交通" } ?: expenseNames.first()
-        val redPacketIncomeCat = incomeNames.firstOrNull { it == "红包" } ?: incomeNames.first()
+        val outTransferCat = expenseNames.firstOrNull { it == "转账" } ?: expenseNames.firstOrNull { it == "其他支出" } ?: expenseNames.first()
+        val inTransferCat = incomeNames.firstOrNull { it == "转账" } ?: incomeNames.firstOrNull { it == "其他收入" } ?: incomeNames.first()
 
         // Static prefix (persisted as disk KV snapshot -> 0 extra cold-start prefill cost!)
+        // Pure natural examples with NO keyword cheat tags: the LLM judges direction, amount, and category itself.
         val prefix = buildString {
             append("<|im_start|>system\n")
             append("记账提取器。只输出一行：类型|金额|分类|商户\n")
             append("类型只能是：支出、收入、非账单\n")
             append("支出分类：").append(expenseSpec).append("\n")
             append("收入分类：").append(incomeSpec).append("\n")
-            append("要求：分类必须严格从上方括号前的分类名原样选一个，禁止自造词；金额取原文数字。")
+            append("规则：付款/消费/扣款/转出/发红包=支出；已收款/到账/收到红包/退款=收入。分类必须严格从上方括号前的分类名原样选一个，禁止自造词；金额取原文数字。")
             append(habitLine)
             append("<|im_end|>\n")
-            append("<|im_start|>user\n[支出] 拼多多 支付29.90元<|im_end|>\n")
+            append("<|im_start|>user\n[收入] 微信转账已收款 | ¥50.00 | 对方:李四<|im_end|>\n")
+            append("<|im_start|>assistant\n").append(thinkSkip).append("收入|50.00|").append(inTransferCat).append("|李四<|im_end|>\n")
+            append("<|im_start|>user\n[支出] 微信支付 | 拼多多 支付29.90元<|im_end|>\n")
             append("<|im_start|>assistant\n").append(thinkSkip).append("支出|29.90|").append(shopCat).append("|拼多多<|im_end|>\n")
-            append("<|im_start|>user\n[支出] 淘票票 购票45.00元<|im_end|>\n")
+            append("<|im_start|>user\n[支出] 微信支付 | 淘票票 购票45.00元<|im_end|>\n")
             append("<|im_start|>assistant\n").append(thinkSkip).append("支出|45.00|").append(funCat).append("|淘票票<|im_end|>\n")
-            append("<|im_start|>user\n[支出] 地铁出行 扣款4.00元<|im_end|>\n")
-            append("<|im_start|>assistant\n").append(thinkSkip).append("支出|4.00|").append(trafficCat).append("|地铁<|im_end|>\n")
-            append("<|im_start|>user\n[收入] 收到红包 ¥10.00<|im_end|>\n")
-            append("<|im_start|>assistant\n").append(thinkSkip).append("收入|10.00|").append(redPacketIncomeCat).append("|红包<|im_end|>\n")
+            append("<|im_start|>user\n[支出] 微信转账转出 | ¥200.00 | 对方:张三<|im_end|>\n")
+            append("<|im_start|>assistant\n").append(thinkSkip).append("支出|200.00|").append(outTransferCat).append("|张三<|im_end|>\n")
         }
 
         // Dynamic per-bill suffix (~20-40 tokens only!)
@@ -607,6 +609,7 @@ object LocalSlmEngine {
      * cutting prompt tokens by ~80% (much faster & far more accurate).
      */
     internal fun preprocessRawForSlm(rawText: String): String {
+        val isSendOutgoing = rawText.contains("isSend=1", ignoreCase = true)
         val trimmed = rawText.trim()
             .replace(Regex("收到转账[^。\\n<]*如需收钱[^\\n<]*"), "")
         val xmlStart = trimmed.indexOf("<msg")
@@ -622,15 +625,28 @@ object LocalSlmEngine {
                     regex.find(xmlPart)?.groupValues?.getOrNull(1)?.trim()?.takeIf { it.isNotEmpty() }
                 }
                 .distinct()
-            val combined = (headerLines + extractedTags).distinct().joinToString(" | ")
+            val prefixTag = if (isSendOutgoing && headerLines.none { it.contains("转出") || it.contains("发出") }) {
+                listOf("我发出的")
+            } else {
+                emptyList()
+            }
+            val combined = (prefixTag + headerLines + extractedTags).distinct().joinToString(" | ")
             if (combined.isNotBlank()) return combined.take(220)
         }
-        return trimmed
+        val cleaned = trimmed
             .replace(Regex("\\[WCDB [^\\]]+\\]\\s*"), "")
+            .replace(Regex("\\[WECHAT_REMIT [^\\]]+\\]\\s*"), "")
+            .replace(Regex("\\[ALIPAY_SYNC\\]\\s*"), "")
+            .replace(Regex("\\{\"fee\"[^}]*\\}"), "")
             .replace(Regex("<[^>]+>"), " ")
             .replace(Regex("\\s+"), " ")
             .trim()
-            .take(220)
+        val withProtocolFact = if (isSendOutgoing && !cleaned.contains("转出") && !cleaned.contains("发出")) {
+            "我发出的 $cleaned"
+        } else {
+            cleaned
+        }
+        return withProtocolFact.take(220)
     }
 
     private fun parseSlmJson(

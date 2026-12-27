@@ -149,6 +149,8 @@ class FloatingConfirmService : Service() {
         var selectedCategory: CategoryEntity? = null
         var userPickedCategory = false
         var userToggledType = false
+        var userEditedAmount = false
+        var programmaticAmountSet = false
 
         val isDark = (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) ==
             Configuration.UI_MODE_NIGHT_YES
@@ -297,6 +299,13 @@ class FloatingConfirmService : Service() {
                 setColor(inputBgColor)
                 cornerRadius = dp(12).toFloat()
             }
+            addTextChangedListener(object : android.text.TextWatcher {
+                override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+                override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
+                    if (!programmaticAmountSet) userEditedAmount = true
+                }
+                override fun afterTextChanged(s: android.text.Editable?) {}
+            })
         }
 
         amountRow.addView(currencyLabel)
@@ -456,10 +465,10 @@ class FloatingConfirmService : Service() {
                         selectedCategory = matchedCat
                     }
                 }
-                if (!isAuto && slm.amountCents != null && slm.amountCents > 0L) {
+                if (slm.amountCents != null && slm.amountCents > 0L && (!isAuto || !userEditedAmount)) {
+                    programmaticAmountSet = true
                     amountInput.setText(formatCents(slm.amountCents))
-                } else if (isAuto && amountCents <= 0L && slm.amountCents != null && slm.amountCents > 0L) {
-                    amountInput.setText(formatCents(slm.amountCents))
+                    programmaticAmountSet = false
                 }
                 if (slm.note.isNotBlank()) {
                     summaryView.text = "${slm.note} · [AI ${slm.latencyMs}ms]"
