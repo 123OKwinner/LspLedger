@@ -21,10 +21,30 @@ sealed class AiRuleResult {
 }
 
 /**
- * OpenAI-compatible HTTP client (zero external library dependency) that asks an LLM
- * to author reusable local rules from raw bill samples or the user's correction history.
+ * OpenAI-compatible HTTP client (zero external dependency) with a structured system prompt
+ * tailored for LspLedger's local RuleEngine (WeChat WCDB/NetScene, Alipay Sync, Notifications).
  */
 object AiRuleGenerator {
+
+    private val SYSTEM_PROMPT = """
+        你是本地自动记账软件 LspLedger 的规则工程师。你的任务是将原始支付消息（可能来自微信 WCDB XML、微信红包/转账 JSON、支付宝同步 JSON 或系统通知）抽象为高复用、零误伤的本地匹配规则。
+        
+        本地规则引擎执行逻辑：
+        - 当 isRegex=false 时，执行不区分大小写的子串包含匹配（rawText.contains(pattern, ignoreCase=true)）。
+        - 当 isRegex=true 时，执行 Java/Kotlin 正则匹配（Regex(pattern, IGNORE_CASE).containsMatchIn(rawText)）。
+        - 自定义/AI 规则优先级高于内置词典。
+        
+        编写规则必须严格遵守：
+        1. 只输出严格合法的纯 JSON 对象，不要 Markdown 代码块，不要任何解释文字。
+        2. pattern 绝对不能包含具体金额、日期、时间、订单号或随机流水号，必须提取稳定的商户名、收付款方、业务场景或固定 XML/JSON 特征词。
+        3. 单一稳定商户优先用 isRegex=false（如 "瑞幸咖啡"、"山姆会员"）；需要同时匹配多个别名或区分收支方向时再用简洁正则（如 "微信转账支付.*房东|房租"）。
+        4. 准确区分收支方向：支出（isSend=1 / 支付 / 付款 / 扣款 / 消费 / 发红包 / 转出）填 "EXPENSE"；收入（收到红包 / 已收款 / 到账 / 退款 / 工资 / 收益）填 "INCOME"。
+        5. targetCategory 必须严格从用户提供的现有分类中选择一个，不可编造不存在的分类名。
+        6. targetTags 给出 1~2 个简短中文标签（可选）。
+        
+        输出 JSON 格式示例：
+        {"rules":[{"name":"瑞幸咖啡-餐饮","pattern":"瑞幸咖啡","isRegex":false,"recordType":"EXPENSE","targetCategory":"餐饮","targetTags":["咖啡"]}]}
+    """.trimIndent()
 
     suspend fun generateRuleForSample(
         config: AiConfig,
@@ -33,36 +53,31 @@ object AiRuleGenerator {
         recentCorrections: List<CorrectionLogItem>
     ): AiRuleResult = withContext(Dispatchers.IO) {
         if (!config.isConfigured) {
-            return@withContext AiRuleResult.Failure("请先在下方配置 AI 接口地址、模型和 API Key")
+            return@withContext AiRuleResult.Failure("请先在「AI 接口配置」中填写 Base URL、模型名和 API Key")
         }
 
-        val expenseCats = categories.filter { it.type == RecordType.EXPENSE }.map { it.name }.joinToString("、")
-        val incomeCats = categories.filter { it.type == RecordType.INCOME }.map { it.name }.joinToString("、")
+        val expenseCats = categories.filter { it.type == RecordType.EXPENSE }.joinToString("、") { it.name }
+        val incomeCats = categories.filter { it.type == RecordType.INCOME }.joinToString("、") { it.name }
         val habitText = if (recentCorrections.isEmpty()) {
             "暂无历史纠偏记录"
         } else {
             recentCorrections.take(8).joinToString("\n") {
-                "- 文本「${it.rawText.take(40)}」：用户把「${it.oldCategory}」改成了「${it.newCategory}」"
+                "- 样本「${it.rawText.take(45)}」：用户将「${it.oldCategory}」改为「${it.newCategory}」"
             }
         }
+        val userPref = config.customHabitPrompt.ifBlank { "无额外偏好说明" }
 
         val prompt = """
-            你是本地记账软件 LspLedger 的规则工程师。请根据下面这条原始账单文本和用户习惯，编写 1 条高质量的本地匹配规则，以便以后同类消费可以离线毫秒级自动分类。
+            请根据下面这条原始捕获消息，为我生成 1 条最合适的本地匹配规则：
             
-            原始账单文本：
-            $rawText
+            【原始捕获消息】
+            ${rawText.take(1200)}
             
-            用户现有支出分类：$expenseCats
-            用户现有收入分类：$incomeCats
-            用户近期手动纠偏习惯：
+            【我的现有支出分类】$expenseCats
+            【我的现有收入分类】$incomeCats
+            【我的个人记账习惯补充】$userPref
+            【近期手动纠偏记录】
             $habitText
-            
-            要求：
-            1. 只返回纯 JSON 对象（不要 Markdown 代码块、不要多余解释），格式如下：
-               {"rules":[{"name":"规则名","pattern":"关键词或正则","isRegex":false,"recordType":"EXPENSE","targetCategory":"分类名","targetTags":["标签1"]}]}
-            2. pattern 优先提取商户核心关键词（isRegex=false），必要时再使用正则（isRegex=true），避免匹配具体金额或日期。
-            3. targetCategory 必须从用户现有分类中选择。
-            4. recordType 只能是 "EXPENSE" 或 "INCOME"。
         """.trimIndent()
 
         requestRulesFromLlm(config, prompt)
@@ -74,31 +89,31 @@ object AiRuleGenerator {
         recentCorrections: List<CorrectionLogItem>
     ): AiRuleResult = withContext(Dispatchers.IO) {
         if (!config.isConfigured) {
-            return@withContext AiRuleResult.Failure("请先在下方配置 AI 接口地址、模型和 API Key")
+            return@withContext AiRuleResult.Failure("请先在「AI 接口配置」中填写 Base URL、模型名和 API Key")
         }
-        if (recentCorrections.isEmpty()) {
-            return@withContext AiRuleResult.Failure("还没有手动纠偏记录（在悬浮窗切换分类确认入账后会自动积累习惯）")
+        if (recentCorrections.isEmpty() && config.customHabitPrompt.isBlank()) {
+            return@withContext AiRuleResult.Failure("暂无手动纠偏记录或个人习惯说明（在弹窗改过分类或在 AI 配置里写下习惯后再试）")
         }
 
-        val expenseCats = categories.filter { it.type == RecordType.EXPENSE }.map { it.name }.joinToString("、")
-        val incomeCats = categories.filter { it.type == RecordType.INCOME }.map { it.name }.joinToString("、")
-        val habitText = recentCorrections.take(15).joinToString("\n") {
-            "- 文本「${it.rawText.take(50)}」：用户把「${it.oldCategory}」改成了「${it.newCategory}」"
+        val expenseCats = categories.filter { it.type == RecordType.EXPENSE }.joinToString("、") { it.name }
+        val incomeCats = categories.filter { it.type == RecordType.INCOME }.joinToString("、") { it.name }
+        val habitText = if (recentCorrections.isEmpty()) {
+            "暂无纠偏记录"
+        } else {
+            recentCorrections.take(15).joinToString("\n") {
+                "- 样本「${it.rawText.take(50)}」：用户将「${it.oldCategory}」改为「${it.newCategory}」"
+            }
         }
+        val userPref = config.customHabitPrompt.ifBlank { "无" }
 
         val prompt = """
-            你是本地记账软件 LspLedger 的规则工程师。请分析用户最近的手动纠偏记录，总结用户的个人记账习惯，生成 1 到 3 条最实用的本地自动分类规则。
+            请分析我的手动纠偏记录与个人习惯说明，总结出 1 到 3 条最实用的本地自动分类规则：
             
-            用户现有支出分类：$expenseCats
-            用户现有收入分类：$incomeCats
-            用户近期纠偏记录：
+            【我的现有支出分类】$expenseCats
+            【我的现有收入分类】$incomeCats
+            【我的个人记账习惯补充】$userPref
+            【近期手动纠偏记录】
             $habitText
-            
-            要求：
-            1. 只返回纯 JSON 对象，格式如下：
-               {"rules":[{"name":"规则名","pattern":"关键词或正则","isRegex":false,"recordType":"EXPENSE","targetCategory":"分类名","targetTags":["习惯规则"]}]}
-            2. pattern 不要包含具体金额，只提取稳定的商户或场景关键词。
-            3. targetCategory 必须从用户现有分类中选择。
         """.trimIndent()
 
         requestRulesFromLlm(config, prompt)
@@ -118,11 +133,11 @@ object AiRuleGenerator {
 
             val payload = JSONObject().apply {
                 put("model", config.model)
-                put("temperature", 0.2)
+                put("temperature", 0.15)
                 put(
                     "messages",
                     JSONArray().apply {
-                        put(JSONObject().put("role", "system").put("content", "You output strict JSON only."))
+                        put(JSONObject().put("role", "system").put("content", SYSTEM_PROMPT))
                         put(JSONObject().put("role", "user").put("content", userPrompt))
                     }
                 )

@@ -85,6 +85,7 @@ import com.lspledger.app.ui.AddRecordOverlay
 import com.lspledger.app.ui.CategoryIcons
 import com.lspledger.app.ui.CategoryManagerOverlay
 import com.lspledger.app.ui.DataSyncSection
+import com.lspledger.app.ui.LedgerColors
 import com.lspledger.app.ui.LspLedgerTheme
 import com.lspledger.app.ui.RulesAiSection
 import com.lspledger.app.ui.StatsSection
@@ -299,8 +300,8 @@ private fun LspLedgerRootScreen() {
                         customRules = customRules,
                         rawEvents = rawEvents,
                         correctionLogs = correctionLogs,
-                        onSaveAiConfig = { url, model, key ->
-                            appPrefs.saveAiConfig(url, model, key)
+                        onSaveAiConfig = { url, model, key, habit ->
+                            appPrefs.saveAiConfig(url, model, key, habit)
                         },
                         onAddRule = { rule ->
                             scope.launch { repository.addCustomRule(rule) }
@@ -601,7 +602,7 @@ private fun RulesAiPage(
     customRules: List<CustomRuleEntity>,
     rawEvents: List<RawEventItem>,
     correctionLogs: List<CorrectionLogItem>,
-    onSaveAiConfig: (String, String, String) -> Unit,
+    onSaveAiConfig: (String, String, String, String) -> Unit,
     onAddRule: (CustomRuleEntity) -> Unit,
     onToggleRule: (Long, Boolean) -> Unit,
     onDeleteRule: (Long) -> Unit,
@@ -745,7 +746,7 @@ private fun HeroSummaryCard(
     xposedActive: Boolean,
     txCount: Int
 ) {
-    val statusColor = if (xposedActive) Color(0xFF4A9378) else Color(0xFFC6955A)
+    val statusColor = if (xposedActive) LedgerColors.IncomeGreen else LedgerColors.WarningAmber
     Card(modifier = Modifier.fillMaxWidth()) {
         Column(modifier = Modifier.padding(20.dp)) {
             Row(
@@ -785,7 +786,8 @@ private fun HeroSummaryCard(
             Text(
                 text = "¥ ${formatCents(monthExpenseCents)}",
                 fontSize = 34.sp,
-                fontWeight = FontWeight.Bold
+                fontWeight = FontWeight.Bold,
+                color = LedgerColors.ExpenseRed
             )
 
             Spacer(modifier = Modifier.height(16.dp))
@@ -804,7 +806,7 @@ private fun HeroSummaryCard(
                         text = "¥ ${formatCents(monthIncomeCents)}",
                         fontSize = 16.sp,
                         fontWeight = FontWeight.SemiBold,
-                        color = Color(0xFF4A9378)
+                        color = LedgerColors.IncomeGreen
                     )
                 }
                 Column(modifier = Modifier.weight(1f)) {
@@ -834,9 +836,9 @@ private fun TransactionRowCard(
     val badgeColor = parseHexColor(item.categoryColorHex)
     val amountPrefix = if (item.type == RecordType.EXPENSE) "-" else "+"
     val amountColor = if (item.type == RecordType.EXPENSE) {
-        MiuixTheme.colorScheme.onSurface
+        LedgerColors.ExpenseRed
     } else {
-        Color(0xFF4A9378)
+        LedgerColors.IncomeGreen
     }
 
     Card(modifier = Modifier.fillMaxWidth()) {

@@ -299,7 +299,7 @@ fun StatsSection(
             val values30 = daily30Stats.map { it.expenseCents }
             val sum30 = values30.sum()
             val max30 = max(values30.maxOrNull() ?: 0L, 1L)
-            val lineColor = Color(0xFF5E89B3)
+            val lineColor = LedgerColors.ExpenseRed
 
             Column(
                 modifier = Modifier
@@ -403,7 +403,7 @@ fun WeeklyExpenseTrendCard(
         val values = daily7Stats.map { it.expenseCents }
         val sum7 = values.sum()
         val maxVal = max(values.maxOrNull() ?: 0L, 1L)
-        val barColor = Color(0xFFD47A5E)
+        val barColor = LedgerColors.ExpenseRed
         val barBrush = Brush.verticalGradient(
             colors = listOf(barColor, barColor.copy(alpha = 0.78f))
         )

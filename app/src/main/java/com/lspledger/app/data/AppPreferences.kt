@@ -20,7 +20,8 @@ object LedgerEventBus {
 data class AiConfig(
     val baseUrl: String = "https://api.deepseek.com/v1",
     val model: String = "deepseek-chat",
-    val apiKey: String = ""
+    val apiKey: String = "",
+    val customHabitPrompt: String = ""
 ) {
     val isConfigured: Boolean
         get() = baseUrl.isNotBlank() && model.isNotBlank() && apiKey.isNotBlank()
@@ -65,22 +66,25 @@ class AppPreferences(context: Context) {
 
     fun isOverlayOpaqueEnabled(): Boolean = prefs.getBoolean(KEY_OVERLAY_OPAQUE, true)
 
-    fun saveAiConfig(baseUrl: String, model: String, apiKey: String) {
+    fun saveAiConfig(baseUrl: String, model: String, apiKey: String, customHabitPrompt: String = "") {
         val cleanedUrl = baseUrl.trim().trimEnd('/')
         val cleanedModel = model.trim()
         val cleanedKey = apiKey.trim()
+        val cleanedHabit = customHabitPrompt.trim()
         prefs.edit()
             .putString(KEY_AI_BASE_URL, cleanedUrl)
             .putString(KEY_AI_MODEL, cleanedModel)
             .putString(KEY_AI_API_KEY, cleanedKey)
+            .putString(KEY_AI_HABIT_PROMPT, cleanedHabit)
             .apply()
-        _aiConfig.value = AiConfig(cleanedUrl, cleanedModel, cleanedKey)
+        _aiConfig.value = AiConfig(cleanedUrl, cleanedModel, cleanedKey, cleanedHabit)
     }
 
     private fun loadAiConfig(): AiConfig = AiConfig(
         baseUrl = prefs.getString(KEY_AI_BASE_URL, "https://api.deepseek.com/v1") ?: "https://api.deepseek.com/v1",
         model = prefs.getString(KEY_AI_MODEL, "deepseek-chat") ?: "deepseek-chat",
-        apiKey = prefs.getString(KEY_AI_API_KEY, "") ?: ""
+        apiKey = prefs.getString(KEY_AI_API_KEY, "") ?: "",
+        customHabitPrompt = prefs.getString(KEY_AI_HABIT_PROMPT, "") ?: ""
     )
 
     fun saveWebDavConfig(url: String, username: String, password: String, encryptPassword: String) {
@@ -107,6 +111,7 @@ class AppPreferences(context: Context) {
         private const val KEY_AI_BASE_URL = "ai_base_url"
         private const val KEY_AI_MODEL = "ai_model"
         private const val KEY_AI_API_KEY = "ai_api_key"
+        private const val KEY_AI_HABIT_PROMPT = "ai_habit_prompt"
         private const val KEY_WEBDAV_URL = "webdav_url"
         private const val KEY_WEBDAV_USER = "webdav_user"
         private const val KEY_WEBDAV_PASS = "webdav_pass"

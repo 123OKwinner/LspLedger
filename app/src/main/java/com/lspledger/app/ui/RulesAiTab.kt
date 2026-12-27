@@ -1,6 +1,7 @@
 package com.lspledger.app.ui
 
 import android.os.Bundle
+import android.widget.Toast
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.FastOutSlowInEasing
@@ -69,7 +70,7 @@ fun RulesAiSection(
     customRules: List<CustomRuleEntity>,
     rawEvents: List<RawEventItem>,
     correctionLogs: List<CorrectionLogItem>,
-    onSaveAiConfig: (baseUrl: String, model: String, apiKey: String) -> Unit,
+    onSaveAiConfig: (baseUrl: String, model: String, apiKey: String, habitPrompt: String) -> Unit,
     onAddRule: (CustomRuleEntity) -> Unit,
     onToggleRule: (Long, Boolean) -> Unit,
     onDeleteRule: (Long) -> Unit,
@@ -85,6 +86,7 @@ fun RulesAiSection(
     var baseUrlInput by remember(aiConfig) { mutableStateOf(aiConfig.baseUrl) }
     var modelInput by remember(aiConfig) { mutableStateOf(aiConfig.model) }
     var apiKeyInput by remember(aiConfig) { mutableStateOf(aiConfig.apiKey) }
+    var habitPromptInput by remember(aiConfig) { mutableStateOf(aiConfig.customHabitPrompt) }
 
     var showManualRuleForm by remember { mutableStateOf(false) }
     var manualName by remember { mutableStateOf("") }
@@ -98,18 +100,31 @@ fun RulesAiSection(
     var expandedEventId by remember { mutableStateOf<Long?>(null) }
     var showAllEvents by remember { mutableStateOf(false) }
 
+    fun showTip(msg: String) {
+        Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+    }
+
     fun triggerAiForSample(sample: String) {
+        if (!aiConfig.isConfigured) {
+            showAiConfigEditor = true
+            aiStatusMsg = "未配置 AI 接口：请先在上方「AI 接口配置」中填写 API Key 并保存"
+            showTip("请先在顶部展开「AI 接口配置」填写 API Key")
+            return
+        }
         scope.launch {
             aiLoading = true
             aiStatusMsg = "正在请求 AI 分析样本并编写本地规则..."
+            showTip("正在请求 AI 生成本地规则...")
             draftRules = emptyList()
             when (val res = AiRuleGenerator.generateRuleForSample(aiConfig, sample, categories, correctionLogs)) {
                 is AiRuleResult.Success -> {
                     draftRules = res.rules
                     aiStatusMsg = "AI 已生成 ${res.rules.size} 条本地规则，请预览后点击确认启用"
+                    showTip("AI 已生成 ${res.rules.size} 条规则，请上滑预览确认")
                 }
                 is AiRuleResult.Failure -> {
                     aiStatusMsg = res.message
+                    showTip(res.message)
                 }
             }
             aiLoading = false
@@ -175,11 +190,19 @@ fun RulesAiSection(
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth()
                     )
+                    TextField(
+                        value = habitPromptInput,
+                        onValueChange = { habitPromptInput = it },
+                        label = "个人习惯补充提示词（可选，如：给房东转账归为居住）",
+                        singleLine = false,
+                        modifier = Modifier.fillMaxWidth()
+                    )
                     Button(
                         onClick = {
-                            onSaveAiConfig(baseUrlInput, modelInput, apiKeyInput)
+                            onSaveAiConfig(baseUrlInput, modelInput, apiKeyInput, habitPromptInput)
                             showAiConfigEditor = false
-                            aiStatusMsg = "AI 配置已保存在本地"
+                            aiStatusMsg = "AI 配置与个人习惯提示词已保存在本地"
+                            showTip("AI 配置已保存")
                         },
                         modifier = Modifier.fillMaxWidth()
                     ) {
@@ -282,16 +305,27 @@ fun RulesAiSection(
                     Button(
                         onClick = {
                             if (aiLoading) return@Button
+                            if (!aiConfig.isConfigured) {
+                                showAiConfigEditor = true
+                                aiStatusMsg = "未配置 AI 接口：请先在上方「AI 接口配置」填写 API Key"
+                                showTip("请先在顶部展开「AI 接口配置」填写 API Key")
+                                return@Button
+                            }
                             scope.launch {
                                 aiLoading = true
                                 aiStatusMsg = "正在分析你的 ${correctionLogs.size} 条纠偏习惯..."
+                                showTip("正在请求 AI 按你的习惯生成规则...")
                                 draftRules = emptyList()
                                 when (val res = AiRuleGenerator.generateRulesFromHabits(aiConfig, categories, correctionLogs)) {
                                     is AiRuleResult.Success -> {
                                         draftRules = res.rules
                                         aiStatusMsg = "AI 按你的习惯生成了 ${res.rules.size} 条规则"
+                                        showTip("AI 已生成 ${res.rules.size} 条习惯规则，请预览确认")
                                     }
-                                    is AiRuleResult.Failure -> aiStatusMsg = res.message
+                                    is AiRuleResult.Failure -> {
+                                        aiStatusMsg = res.message
+                                        showTip(res.message)
+                                    }
                                 }
                                 aiLoading = false
                             }
@@ -687,6 +721,7 @@ fun RulesAiSection(
                                             reply?.getString(BillIngestProvider.KEY_STATUS) ?: "ERROR"
                                         }
                                         lastDispatchResult = "重新匹配结果：$status"
+                                        showTip("已重新匹配（$status）")
                                         onRefreshAll()
                                     }
                                 },
@@ -707,6 +742,7 @@ fun RulesAiSection(
                                 onClick = {
                                     testBillInput = ev.rawText
                                     lastDispatchResult = "已填入上方沙盒输入框"
+                                    showTip("已填入上方沙盒，可上滑查看试算结果")
                                 }
                             ) {
                                 Text(text = "进沙盒", fontSize = 12.sp)

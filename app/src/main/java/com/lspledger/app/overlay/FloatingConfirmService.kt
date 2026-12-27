@@ -221,11 +221,11 @@ class FloatingConfirmService : Service() {
 
         fun rebuildChipsAndTypeUi() {
             val isExpense = currentType == RecordType.EXPENSE
-            val accentColor = if (isExpense) Color.parseColor("#D47A5E") else Color.parseColor("#4A9378")
+            val accentColor = if (isExpense) Color.parseColor("#E5484D") else Color.parseColor("#18A058")
             typeToggleBtn.text = if (isExpense) "支出 ⇄" else "收入 ⇄"
             typeToggleBtn.setTextColor(accentColor)
             typeToggleBtn.background = GradientDrawable().apply {
-                setColor(if (isExpense) Color.parseColor("#24D47A5E") else Color.parseColor("#244A9378"))
+                setColor(if (isExpense) Color.parseColor("#24E5484D") else Color.parseColor("#2418A058"))
                 cornerRadius = dp(12).toFloat()
             }
             currencyLabel.setTextColor(accentColor)
