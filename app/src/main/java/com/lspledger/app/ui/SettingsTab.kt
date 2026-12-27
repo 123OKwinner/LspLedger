@@ -111,7 +111,11 @@ fun SettingsPage(
                 val ctxForRoot = LocalContext.current
                 val rootScope = rememberCoroutineScope()
                 val appPrefs = remember { AppPreferences(ctxForRoot) }
-                var rootGranted by remember { mutableStateOf(false) }
+                val ignoringBatteryOpt = remember {
+                    val pm = ctxForRoot.getSystemService(Context.POWER_SERVICE) as? android.os.PowerManager
+                    pm?.isIgnoringBatteryOptimizations(ctxForRoot.packageName) == true
+                }
+                var rootGranted by remember { mutableStateOf(appPrefs.isRootSetupGranted() || ignoringBatteryOpt) }
                 var bootAutoStart by remember { mutableStateOf(appPrefs.isBootAutoStartEnabled()) }
 
                 Card(modifier = Modifier.fillMaxWidth()) {
@@ -155,6 +159,7 @@ fun SettingsPage(
                                 }.getOrDefault(false)
                                 withContext(Dispatchers.Main) {
                                     rootGranted = ok
+                                    if (ok) appPrefs.setRootSetupGranted(true)
                                     Toast.makeText(
                                         ctxForRoot,
                                         if (ok) "Root 后台防杀与自启动权限已全部授予" else "未获取到 Root 权限，请检查 Magisk/KernelSU 授权",

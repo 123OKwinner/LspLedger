@@ -195,6 +195,12 @@ class AppPreferences(context: Context) {
         prefs.edit().putBoolean(KEY_BOOT_AUTO_START, enabled).apply()
     }
 
+    fun isRootSetupGranted(): Boolean = prefs.getBoolean(KEY_ROOT_SETUP_GRANTED, false)
+
+    fun setRootSetupGranted(granted: Boolean) {
+        prefs.edit().putBoolean(KEY_ROOT_SETUP_GRANTED, granted).apply()
+    }
+
     companion object {
         private const val KEY_OVERLAY_OPAQUE = "overlay_opaque"
         private const val KEY_LOCAL_SLM_ENABLED = "local_slm_enabled"
@@ -213,5 +219,6 @@ class AppPreferences(context: Context) {
         private const val KEY_ONBOARDING_DONE = "onboarding_done"
         private const val KEY_AUTO_RECORD_TOAST_ONLY = "auto_record_toast_only"
         private const val KEY_BOOT_AUTO_START = "boot_auto_start_enabled"
+        private const val KEY_ROOT_SETUP_GRANTED = "root_setup_granted"
     }
 }
