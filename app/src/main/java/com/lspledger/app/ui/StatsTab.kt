@@ -227,6 +227,19 @@ fun StatsSection(
                     ) {
                         val labelTextColor = MiuixTheme.colorScheme.onSurface.toArgb()
                         val subTextColor = MiuixTheme.colorScheme.onSurfaceVariantSummary.toArgb()
+                        val titlePaint = remember(labelTextColor) {
+                            android.graphics.Paint().apply {
+                                isAntiAlias = true
+                                color = labelTextColor
+                                isFakeBoldText = true
+                            }
+                        }
+                        val amtPaint = remember(subTextColor) {
+                            android.graphics.Paint().apply {
+                                isAntiAlias = true
+                                color = subTextColor
+                            }
+                        }
                         Box(
                             contentAlignment = Alignment.Center,
                             modifier = Modifier
@@ -315,17 +328,8 @@ fun StatsSection(
                                 relaxLabels(rightLabels)
                                 relaxLabels(leftLabels)
 
-                                val titlePaint = android.graphics.Paint().apply {
-                                    isAntiAlias = true
-                                    color = labelTextColor
-                                    textSize = 11.sp.toPx()
-                                    isFakeBoldText = true
-                                }
-                                val amtPaint = android.graphics.Paint().apply {
-                                    isAntiAlias = true
-                                    color = subTextColor
-                                    textSize = 9.5.sp.toPx()
-                                }
+                                titlePaint.textSize = 11.sp.toPx()
+                                amtPaint.textSize = 9.5.sp.toPx()
                                 val lineStroke = 1.2.dp.toPx()
                                 val dotRadius = 2.4.dp.toPx()
                                 val elbowR = outerRadius + 10.dp.toPx()
@@ -423,14 +427,17 @@ fun WeeklyExpenseTrendCard(
     daily7Stats: List<DailyStat>,
     modifier: Modifier = Modifier
 ) {
-    Card(modifier = modifier.fillMaxWidth()) {
-        val values = daily7Stats.map { it.expenseCents }
-        val sum7 = values.sum()
-        val maxVal = max(values.maxOrNull() ?: 0L, 1L)
-        val barColor = LedgerColors.ExpenseRed
-        val barBrush = Brush.verticalGradient(
+    val values = remember(daily7Stats) { daily7Stats.map { it.expenseCents } }
+    val sum7 = remember(values) { values.sum() }
+    val maxVal = remember(values) { max(values.maxOrNull() ?: 0L, 1L) }
+    val barColor = LedgerColors.ExpenseRed
+    val barBrush = remember(barColor) {
+        Brush.verticalGradient(
             colors = listOf(barColor, barColor.copy(alpha = 0.78f))
         )
+    }
+
+    Card(modifier = modifier.fillMaxWidth()) {
 
         Column(
             modifier = Modifier

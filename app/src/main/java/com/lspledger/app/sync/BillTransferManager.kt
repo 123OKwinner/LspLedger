@@ -201,7 +201,7 @@ object BillTransferManager {
             }
 
             val catId = if (resolvedCategoryName == "房租") {
-                repo.findOrCreateCategoryIdSync("房租", RecordType.EXPENSE, "#FF9F43", "home")
+                repo.findOrCreateCategoryIdSync("房租", RecordType.EXPENSE, "#6C5CE7", "home")
             } else if (isYimu && resolvedCategoryName.isNotEmpty()) {
                 repo.findOrCreateCategoryIdSync(
                     name = resolvedCategoryName,

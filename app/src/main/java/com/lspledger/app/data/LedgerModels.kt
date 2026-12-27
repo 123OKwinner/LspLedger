@@ -1,5 +1,7 @@
 package com.lspledger.app.data
 
+import androidx.compose.runtime.Immutable
+
 enum class RecordType(val dbValue: String, val label: String) {
     EXPENSE("EXPENSE", "支出"),
     INCOME("INCOME", "收入");
@@ -10,6 +12,7 @@ enum class RecordType(val dbValue: String, val label: String) {
     }
 }
 
+@Immutable
 data class CategoryEntity(
     val id: Long = 0L,
     val name: String,
@@ -19,6 +22,7 @@ data class CategoryEntity(
     val sortOrder: Int = 0
 )
 
+@Immutable
 data class TransactionItem(
     val id: Long = 0L,
     val type: RecordType,
@@ -33,6 +37,7 @@ data class TransactionItem(
     val occurredAt: Long = System.currentTimeMillis()
 )
 
+@Immutable
 data class CategoryStat(
     val categoryId: Long,
     val categoryName: String,
@@ -43,12 +48,14 @@ data class CategoryStat(
     val ratio: Float
 )
 
+@Immutable
 data class DailyStat(
     val dayLabel: String,
     val expenseCents: Long,
     val incomeCents: Long
 )
 
+@Immutable
 data class RawEventItem(
     val id: Long = 0L,
     val source: String,
@@ -60,6 +67,7 @@ data class RawEventItem(
     val createdAt: Long
 )
 
+@Immutable
 data class CustomRuleEntity(
     val id: Long = 0L,
     val name: String,
@@ -74,6 +82,7 @@ data class CustomRuleEntity(
     val createdAt: Long = System.currentTimeMillis()
 )
 
+@Immutable
 data class CorrectionLogItem(
     val id: Long = 0L,
     val transactionId: Long?,

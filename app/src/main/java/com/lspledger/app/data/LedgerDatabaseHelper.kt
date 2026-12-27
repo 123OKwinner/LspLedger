@@ -236,6 +236,12 @@ class LedgerDatabaseHelper(context: Context) : SQLiteOpenHelper(
         }
     }
 
+    override fun onOpen(db: SQLiteDatabase) {
+        super.onOpen(db)
+        // Ensure auto-created '房租' category doesn't collide with '购物' (#FF9F43)
+        db.execSQL("UPDATE categories SET color_hex = '#6C5CE7' WHERE name = '房租' AND color_hex = '#FF9F43'")
+    }
+
     companion object {
         const val DB_NAME = "lspledger.db"
         const val DB_VERSION = 6

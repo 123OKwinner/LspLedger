@@ -40,17 +40,23 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
+private val hexColorCache = java.util.concurrent.ConcurrentHashMap<String, Color>()
+private val shortTimeFormat = object : ThreadLocal<SimpleDateFormat>() {
+    override fun initialValue(): SimpleDateFormat = SimpleDateFormat("MM-dd HH:mm", Locale.getDefault())
+}
+
 fun parseHexColor(hex: String, fallback: Color = Color(0xFF4D96FF)): Color {
-    return try {
-        Color(android.graphics.Color.parseColor(hex))
-    } catch (_: Throwable) {
-        fallback
+    return hexColorCache.getOrPut(hex) {
+        try {
+            Color(android.graphics.Color.parseColor(hex))
+        } catch (_: Throwable) {
+            fallback
+        }
     }
 }
 
 fun formatTimeShort(epochMs: Long): String {
-    val sdf = SimpleDateFormat("MM-dd HH:mm", Locale.getDefault())
-    return sdf.format(Date(epochMs))
+    return shortTimeFormat.get()?.format(Date(epochMs)) ?: ""
 }
 
 /**
