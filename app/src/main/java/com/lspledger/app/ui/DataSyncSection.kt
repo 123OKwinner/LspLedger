@@ -72,6 +72,7 @@ fun DataSyncSection(
     var busy by remember { mutableStateOf(false) }
 
     var showWebDavEditor by remember { mutableStateOf(false) }
+    var showLocalBackupActions by remember { mutableStateOf(false) }
     var urlInput by remember(webDavConfig) { mutableStateOf(webDavConfig.url) }
     var userInput by remember(webDavConfig) { mutableStateOf(webDavConfig.username) }
     var passInput by remember(webDavConfig) { mutableStateOf(webDavConfig.password) }
@@ -177,7 +178,7 @@ fun DataSyncSection(
     }
 
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        SmallTitle(text = "历史账单导入导出（一木 / 微信 / 支付宝 / 钱迹）")
+        SmallTitle(text = "三 · 账单导入导出")
         Card(modifier = Modifier.fillMaxWidth()) {
             Column(
                 modifier = Modifier.padding(14.dp),
@@ -189,30 +190,30 @@ fun DataSyncSection(
                 ) {
                     Button(
                         onClick = {
-                            if (!busy) exportCsvLauncher.launch("LspLedger_$dateTag.csv")
+                            if (!busy) importCsvLauncher.launch(arrayOf("*/*"))
                         },
-                        modifier = Modifier.weight(1f)
+                        modifier = Modifier.weight(1.2f)
                     ) {
-                        Text(text = "导出 CSV", fontSize = 13.sp)
+                        Text(text = "导入账单 (Excel/CSV)", fontSize = 13.sp)
                     }
                     Button(
                         onClick = {
-                            if (!busy) importCsvLauncher.launch(arrayOf("*/*"))
+                            if (!busy) exportCsvLauncher.launch("LspLedger_$dateTag.csv")
                         },
-                        modifier = Modifier.weight(1f)
+                        modifier = Modifier.weight(0.8f)
                     ) {
-                        Text(text = "导入 CSV / Excel", fontSize = 13.sp)
+                        Text(text = "导出 CSV", fontSize = 13.sp)
                     }
                 }
                 Text(
-                    text = "原生支持一木记账 (.xlsx/.csv)、微信/支付宝官方账单（含 GBK）与钱迹 CSV，自动去重、映射分类并补齐缺失分类",
+                    text = "支持一木记账 (.xls/.xlsx)、微信/支付宝官方账单与钱迹 CSV，自动去重并补齐分类",
                     fontSize = 12.sp,
                     color = MiuixTheme.colorScheme.onSurfaceVariantSummary
                 )
             }
         }
 
-        SmallTitle(text = "本地加密备份与 WebDAV 云同步")
+        SmallTitle(text = "四 · 云同步与加密备份")
         Card(
             modifier = Modifier
                 .fillMaxWidth()
@@ -326,28 +327,6 @@ fun DataSyncSection(
                 ) {
                     Button(
                         onClick = {
-                            if (!busy) exportEncLauncher.launch("LspLedger_$dateTag.lspledger.enc")
-                        },
-                        modifier = Modifier.weight(1f)
-                    ) {
-                        Text(text = "本地加密备份", fontSize = 13.sp)
-                    }
-                    Button(
-                        onClick = {
-                            if (!busy) importEncLauncher.launch(arrayOf("*/*"))
-                        },
-                        modifier = Modifier.weight(1f)
-                    ) {
-                        Text(text = "本地加密恢复", fontSize = 13.sp)
-                    }
-                }
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    Button(
-                        onClick = {
                             if (busy) return@Button
                             val pwd = encPassInput.trim()
                             if (pwd.isEmpty()) {
@@ -379,7 +358,7 @@ fun DataSyncSection(
                         },
                         modifier = Modifier.weight(1f)
                     ) {
-                        Text(text = "上传 WebDAV", fontSize = 13.sp)
+                        Text(text = "立即上传云端", fontSize = 13.sp)
                     }
                     Button(
                         onClick = {
@@ -414,7 +393,37 @@ fun DataSyncSection(
                         },
                         modifier = Modifier.weight(1f)
                     ) {
-                        Text(text = "从 WebDAV 恢复", fontSize = 13.sp)
+                        Text(text = "从云端恢复", fontSize = 13.sp)
+                    }
+                }
+
+                BasicComponent(
+                    title = "本地加密文件备份 / 恢复",
+                    summary = if (showLocalBackupActions) "点击收起" else "导出或恢复 AES-256 本地加密快照文件（点击展开）",
+                    onClick = { showLocalBackupActions = !showLocalBackupActions }
+                )
+
+                if (showLocalBackupActions) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Button(
+                            onClick = {
+                                if (!busy) exportEncLauncher.launch("LspLedger_$dateTag.lspledger.enc")
+                            },
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Text(text = "导出加密文件", fontSize = 13.sp)
+                        }
+                        Button(
+                            onClick = {
+                                if (!busy) importEncLauncher.launch(arrayOf("*/*"))
+                            },
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Text(text = "从文件恢复", fontSize = 13.sp)
+                        }
                     }
                 }
 

@@ -726,39 +726,27 @@ private fun SettingsPage(
             ),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            item(key = "lsposed_title") { SmallTitle(text = "LSPosed 模块") }
-            item(key = "lsposed_card") {
+            item(key = "setup_title") { SmallTitle(text = "一 · 首次使用必做（权限与激活）") }
+            item(key = "setup_card") {
+                val ctxForRoot = LocalContext.current
+                val rootScope = rememberCoroutineScope()
                 Card(modifier = Modifier.fillMaxWidth()) {
                     BasicComponent(
-                        title = if (xposedStatus.active) "LSPosed 已激活" else "LSPosed 未激活",
+                        title = if (xposedStatus.active) "1. LSPosed 模块已激活" else "1. 请先激活 LSPosed 模块",
                         summary = if (xposedStatus.active) {
-                            "${xposedStatus.frameworkName} ${xposedStatus.frameworkVersion} · API ${xposedStatus.apiVersion} · 作用域 ${xposedStatus.scopeCount} 个"
+                            "${xposedStatus.frameworkName} ${xposedStatus.frameworkVersion} · 已作用域 ${xposedStatus.scopeCount} 个支付应用"
                         } else {
-                            "请在 LSPosed 管理器中启用模块并勾选微信 / 支付宝 / 云闪付"
+                            "打开 LSPosed 管理器启用本模块，勾选微信 / 支付宝 / 云闪付并重启"
                         }
                     )
-                }
-            }
-
-            item(key = "auto_title") { SmallTitle(text = "弹窗与分类") }
-            item(key = "auto_card") {
-                Card(modifier = Modifier.fillMaxWidth()) {
-                    SuperSwitch(
-                        title = "底部悬浮窗不透明模式",
-                        summary = "每次捕获账单均弹窗确认；开启后为纯色不透明背景，关闭后为毛玻璃",
-                        checked = overlayOpaque,
-                        onCheckedChange = onToggleOpaque
-                    )
                     SuperArrow(
-                        title = "悬浮窗权限",
-                        summary = if (canOverlay) "已授予" else "未授予，点击前往开启",
+                        title = "2. 悬浮窗权限",
+                        summary = if (canOverlay) "已授予（支付后可即时弹出记账窗）" else "未授予，点击前往开启",
                         onClick = onOpenOverlaySettings
                     )
-                    val ctxForRoot = LocalContext.current
-                    val rootScope = rememberCoroutineScope()
                     SuperArrow(
-                        title = "一键 Root 后台防杀与即时弹窗授权",
-                        summary = "通过 su 自动授予省电白名单、后台弹出界面(HyperOS)与自启动权限",
+                        title = "3. 一键 Root 后台防杀与弹窗授权",
+                        summary = "自动授予省电白名单、自启动与 HyperOS 后台弹出界面权限",
                         onClick = {
                             rootScope.launch(kotlinx.coroutines.Dispatchers.IO) {
                                 val pkg = ctxForRoot.packageName
@@ -784,10 +772,22 @@ private fun SettingsPage(
                             }
                         }
                     )
+                }
+            }
+
+            item(key = "auto_title") { SmallTitle(text = "二 · 记账外观与分类") }
+            item(key = "auto_card") {
+                Card(modifier = Modifier.fillMaxWidth()) {
                     SuperArrow(
-                        title = "自定义分类与图标管理",
-                        summary = "共 ${categories.size} 个分类，支持增删改与自定义矢量图标",
+                        title = "自定义分类与图标",
+                        summary = "共 ${categories.size} 个分类，支持增删改名称、颜色与矢量图标",
                         onClick = onOpenCategoryManager
+                    )
+                    SuperSwitch(
+                        title = "底部记账弹窗不透明模式",
+                        summary = "开启为高可读纯色底，关闭为透明毛玻璃",
+                        checked = overlayOpaque,
+                        onCheckedChange = onToggleOpaque
                     )
                 }
             }
@@ -807,7 +807,7 @@ private fun SettingsPage(
                 )
             }
 
-            item(key = "diag_log_title") { SmallTitle(text = "诊断与运行日志") }
+            item(key = "diag_log_title") { SmallTitle(text = "五 · 诊断日志") }
             item(key = "diag_log_card") {
                 val logCtx = LocalContext.current
                 var showLogs by remember { mutableStateOf(false) }
@@ -850,44 +850,23 @@ private fun SettingsPage(
                             ) {
                                 top.yukonga.miuix.kmp.basic.Button(
                                     onClick = {
-                                        val sampleAlipay = "[ALIPAY_SYNC]\n你有一笔支出 | ¥14.90 | 向瑞幸咖啡(软件园店)付款14.90元 | 方式:余额宝\n" +
-                                            "[{\"pl\":\"{\\\"homePageTitle\\\":\\\"你有一笔支出\\\",\\\"content\\\":\\\"向瑞幸咖啡(软件园店)付款14.90元\\\",\\\"money\\\":\\\"14.90\\\",\\\"extraInfo\\\":\\\"{\\\\\\\"assistMsg1\\\\\\\":\\\\\\\"余额宝\\\\\\\"}\\\"}\"}]"
-                                        val b = android.os.Bundle().apply {
-                                            putString(com.lspledger.app.ipc.BillIngestProvider.KEY_SOURCE, "ALIPAY_SYNC")
-                                            putString(com.lspledger.app.ipc.BillIngestProvider.KEY_RAW_TEXT, sampleAlipay)
-                                            putBoolean(com.lspledger.app.ipc.BillIngestProvider.KEY_BYPASS_DEDUP, true)
-                                        }
-                                        logCtx.contentResolver.call(
-                                            com.lspledger.app.ipc.BillIngestProvider.CONTENT_URI,
-                                            com.lspledger.app.ipc.BillIngestProvider.METHOD_INGEST_BILL,
-                                            null,
-                                            b
-                                        )
-                                        logText = com.lspledger.app.data.AppLogStore.readRecentLines(logCtx)
-                                    },
-                                    modifier = Modifier.weight(1.1f)
-                                ) {
-                                    Text(text = "模拟支付宝", fontSize = 12.sp)
-                                }
-                                top.yukonga.miuix.kmp.basic.Button(
-                                    onClick = {
                                         logText = com.lspledger.app.data.AppLogStore.readRecentLines(logCtx)
                                         val cm = logCtx.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
                                         cm.setPrimaryClip(android.content.ClipData.newPlainText("LspLedgerLog", logText))
                                         android.widget.Toast.makeText(logCtx, "日志已复制到剪贴板", android.widget.Toast.LENGTH_SHORT).show()
                                     },
-                                    modifier = Modifier.weight(0.9f)
+                                    modifier = Modifier.weight(1f)
                                 ) {
-                                    Text(text = "复制日志", fontSize = 12.sp)
+                                    Text(text = "复制日志", fontSize = 13.sp)
                                 }
                                 top.yukonga.miuix.kmp.basic.Button(
                                     onClick = {
                                         com.lspledger.app.data.AppLogStore.clear(logCtx)
                                         logText = "日志已清空"
                                     },
-                                    modifier = Modifier.weight(0.6f)
+                                    modifier = Modifier.weight(0.7f)
                                 ) {
-                                    Text(text = "清空", fontSize = 12.sp)
+                                    Text(text = "清空", fontSize = 13.sp)
                                 }
                             }
                         }
