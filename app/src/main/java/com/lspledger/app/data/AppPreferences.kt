@@ -94,7 +94,7 @@ class AppPreferences(context: Context) {
         prefs.edit()
             .putString(KEY_AI_BASE_URL, cleanedUrl)
             .putString(KEY_AI_MODEL, cleanedModel)
-            .putString(KEY_AI_API_KEY, cleanedKey)
+            .putString(KEY_AI_API_KEY, KeystoreSecretBox.encrypt(cleanedKey))
             .putString(KEY_AI_HABIT_PROMPT, cleanedHabit)
             .apply()
         _aiConfig.value = AiConfig(cleanedUrl, cleanedModel, cleanedKey, cleanedHabit)
@@ -103,26 +103,29 @@ class AppPreferences(context: Context) {
     private fun loadAiConfig(): AiConfig = AiConfig(
         baseUrl = prefs.getString(KEY_AI_BASE_URL, "https://api.deepseek.com/v1") ?: "https://api.deepseek.com/v1",
         model = prefs.getString(KEY_AI_MODEL, "deepseek-chat") ?: "deepseek-chat",
-        apiKey = prefs.getString(KEY_AI_API_KEY, "") ?: "",
+        apiKey = KeystoreSecretBox.decrypt(prefs.getString(KEY_AI_API_KEY, "") ?: ""),
         customHabitPrompt = prefs.getString(KEY_AI_HABIT_PROMPT, "") ?: ""
     )
 
     fun saveWebDavConfig(url: String, username: String, password: String, encryptPassword: String) {
         val cleanedUrl = url.trim().let { if (it.endsWith("/")) it else "$it/" }
+        val cleanedUser = username.trim()
+        val cleanedPass = password.trim()
+        val cleanedEncPass = encryptPassword.trim()
         prefs.edit()
             .putString(KEY_WEBDAV_URL, cleanedUrl)
-            .putString(KEY_WEBDAV_USER, username.trim())
-            .putString(KEY_WEBDAV_PASS, password.trim())
-            .putString(KEY_BACKUP_ENC_PASS, encryptPassword.trim())
+            .putString(KEY_WEBDAV_USER, cleanedUser)
+            .putString(KEY_WEBDAV_PASS, KeystoreSecretBox.encrypt(cleanedPass))
+            .putString(KEY_BACKUP_ENC_PASS, KeystoreSecretBox.encrypt(cleanedEncPass))
             .apply()
-        _webDavConfig.value = WebDavConfig(cleanedUrl, username.trim(), password.trim(), encryptPassword.trim())
+        _webDavConfig.value = WebDavConfig(cleanedUrl, cleanedUser, cleanedPass, cleanedEncPass)
     }
 
     private fun loadWebDavConfig(): WebDavConfig = WebDavConfig(
         url = prefs.getString(KEY_WEBDAV_URL, "https://dav.jianguoyun.com/dav/LspLedger/") ?: "https://dav.jianguoyun.com/dav/LspLedger/",
         username = prefs.getString(KEY_WEBDAV_USER, "") ?: "",
-        password = prefs.getString(KEY_WEBDAV_PASS, "") ?: "",
-        encryptPassword = prefs.getString(KEY_BACKUP_ENC_PASS, "") ?: ""
+        password = KeystoreSecretBox.decrypt(prefs.getString(KEY_WEBDAV_PASS, "") ?: ""),
+        encryptPassword = KeystoreSecretBox.decrypt(prefs.getString(KEY_BACKUP_ENC_PASS, "") ?: "")
     )
 
     companion object {

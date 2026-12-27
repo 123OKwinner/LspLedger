@@ -25,6 +25,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.lspledger.app.data.CategoryEntity
@@ -247,6 +248,7 @@ fun DataSyncSection(
                         value = encPassInput,
                         onValueChange = { encPassInput = it },
                         label = "本地/云端 AES-256 备份加密密码（必填）",
+                        visualTransformation = PasswordVisualTransformation(),
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth()
                     )
@@ -268,6 +270,7 @@ fun DataSyncSection(
                         value = passInput,
                         onValueChange = { passInput = it },
                         label = "WebDAV 应用密码",
+                        visualTransformation = PasswordVisualTransformation(),
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth()
                     )

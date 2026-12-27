@@ -7,8 +7,10 @@ import kotlinx.coroutines.withContext
 import java.io.BufferedReader
 import java.io.InputStreamReader
 import java.net.HttpURLConnection
-import java.net.Socket
 import java.net.URL
+import javax.net.ssl.HttpsURLConnection
+import javax.net.ssl.SSLPeerUnverifiedException
+import javax.net.ssl.SSLSocket
 import javax.net.ssl.SSLSocketFactory
 
 sealed class SyncResult {
@@ -29,15 +31,18 @@ object WebDavSyncClient {
             if (!config.isConfigured) {
                 return@withContext SyncResult.Failure("请先填写 WebDAV 地址、账号和应用密码")
             }
+            if (!config.url.startsWith("https://", ignoreCase = true)) {
+                return@withContext SyncResult.Failure("安全拦截：为防止密码明文泄露，WebDAV 必须使用 https:// 地址")
+            }
             val authHeader = buildBasicAuth(config.username, config.password)
             try {
-                // Ensure target directory hierarchy exists via real HTTP/1.1 MKCOL
-                // (Android HttpURLConnection rejects non-standard HTTP verbs like MKCOL).
+                // Ensure target directory hierarchy exists via real HTTPS MKCOL with strict TLS hostname verification
                 ensureRemoteDirectoryChain(config.url, authHeader)
 
                 val targetUrl = "${config.url.trimEnd('/')}/$REMOTE_FILENAME"
-                val conn = (URL(targetUrl).openConnection() as HttpURLConnection).apply {
+                val conn = (URL(targetUrl).openConnection() as HttpsURLConnection).apply {
                     requestMethod = "PUT"
+                    instanceFollowRedirects = false
                     connectTimeout = 15_000
                     readTimeout = 30_000
                     doOutput = true
@@ -68,9 +73,9 @@ object WebDavSyncClient {
      */
     private fun ensureRemoteDirectoryChain(dirUrlStr: String, authHeader: String) {
         val url = URL(dirUrlStr.trimEnd('/') + "/")
-        val isHttps = url.protocol.equals("https", ignoreCase = true)
+        require(url.protocol.equals("https", ignoreCase = true)) { "WebDAV 仅允许 HTTPS 连接" }
         val host = url.host
-        val port = if (url.port > 0) url.port else if (isHttps) 443 else 80
+        val port = if (url.port > 0) url.port else 443
         val segments = url.path.split('/').filter { it.isNotEmpty() }
         if (segments.isEmpty()) return
 
@@ -83,26 +88,31 @@ object WebDavSyncClient {
             }
             val candidatePath = "$builtPath/"
             runCatching {
-                sendRawMkcol(host, port, isHttps, candidatePath, authHeader)
+                sendStrictTlsMkcol(host, port, candidatePath, authHeader)
             }
         }
     }
 
-    private fun sendRawMkcol(
+    private fun sendStrictTlsMkcol(
         host: String,
         port: Int,
-        isHttps: Boolean,
         path: String,
         authHeader: String
     ): Int {
-        val socket: Socket = if (isHttps) {
-            SSLSocketFactory.getDefault().createSocket(host, port)
-        } else {
-            Socket(host, port)
-        }
+        val socket = SSLSocketFactory.getDefault().createSocket(host, port) as SSLSocket
         socket.soTimeout = 10_000
         return socket.use { s ->
-            val hostHeader = if ((isHttps && port == 443) || (!isHttps && port == 80)) host else "$host:$port"
+            // Enforce standard HTTPS endpoint identification + explicit HostnameVerifier against MITM
+            s.sslParameters = s.sslParameters.apply {
+                endpointIdentificationAlgorithm = "HTTPS"
+            }
+            s.startHandshake()
+            val verified = HttpsURLConnection.getDefaultHostnameVerifier().verify(host, s.session)
+            if (!verified) {
+                throw SSLPeerUnverifiedException("TLS 主机名校验失败：$host")
+            }
+
+            val hostHeader = if (port == 443) host else "$host:$port"
             val req = buildString {
                 append("MKCOL ").append(path).append(" HTTP/1.1\r\n")
                 append("Host: ").append(hostHeader).append("\r\n")
@@ -114,7 +124,6 @@ object WebDavSyncClient {
             s.getOutputStream().write(req.toByteArray(Charsets.US_ASCII))
             s.getOutputStream().flush()
             val statusLine = BufferedReader(InputStreamReader(s.getInputStream())).readLine().orEmpty()
-            // e.g. "HTTP/1.1 201 Created" or "HTTP/1.1 405 Method Not Allowed" (already exists)
             statusLine.split(' ').getOrNull(1)?.toIntOrNull() ?: 0
         }
     }
@@ -123,11 +132,15 @@ object WebDavSyncClient {
         if (!config.isConfigured) {
             return@withContext SyncResult.Failure("请先填写 WebDAV 地址、账号和应用密码")
         }
+        if (!config.url.startsWith("https://", ignoreCase = true)) {
+            return@withContext SyncResult.Failure("安全拦截：为防止密码明文泄露，WebDAV 必须使用 https:// 地址")
+        }
         val authHeader = buildBasicAuth(config.username, config.password)
         try {
             val targetUrl = "${config.url.trimEnd('/')}/$REMOTE_FILENAME"
-            val conn = (URL(targetUrl).openConnection() as HttpURLConnection).apply {
+            val conn = (URL(targetUrl).openConnection() as HttpsURLConnection).apply {
                 requestMethod = "GET"
+                instanceFollowRedirects = false
                 connectTimeout = 15_000
                 readTimeout = 30_000
                 setRequestProperty("Authorization", authHeader)
