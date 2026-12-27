@@ -20,7 +20,9 @@ import com.lspledger.app.data.formatCents
 import com.lspledger.app.engine.LocalKotlinRuleEngine
 import com.lspledger.app.engine.LocalSlmEngine
 import com.lspledger.app.overlay.FloatingConfirmService
+import com.lspledger.app.overlay.PendingAiTracker
 import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicBoolean
 
 /**
  * Cross-process bill ingestion provider called by LSPosed hooks running inside
@@ -88,8 +90,11 @@ class BillIngestProvider : ContentProvider() {
             val habitPrompt = prefs.aiConfig.value.customHabitPrompt
             val isFastPlanB = prefs.getLocalAiBackend() == com.lspledger.app.data.LocalAiBackend.PLAN_B_SEMANTIC
 
-            // For Plan B (1.5B) & Plan C (3B): 0ms instant bottom sheet + async background AI highlight!
-            // Amount & direction are already deterministic (100% accurate); LLM highlights the exact category once ready.
+            // Graceful head-start pipeline for Plan B (1.5B) & Plan C (3B):
+            // t=0ms: AI starts immediately in background while WeChat/Alipay finishes its own payment animation.
+            // t=1200ms: Bottom sheet glides up smoothly (not abrupt!), and AI already has a 1.2s head-start:
+            //   - If AI finished within 1.2s, sheet opens with final category ALREADY highlighted!
+            //   - If AI is still running (cold start), sheet opens with amount/direction ready and highlights ~1s later.
             val isIncomingPending = !rawText.contains("isSend=1") && (
                 rawText.contains("待你收款") ||
                     rawText.contains("收到微信转账待收款") ||
@@ -108,24 +113,75 @@ class BillIngestProvider : ContentProvider() {
                     confidence = 0.90f,
                     status = "PENDING_OVERLAY_SLM"
                 )
-                AppLogStore.log(
-                    ctx,
-                    "AI",
-                    "src=$source instant_popup=true type=${instantType.dbValue} amt=$amountCents backend=${prefs.getLocalAiBackend().label}"
-                )
-                mainHandler.post {
-                    FloatingConfirmService.show(
+                val reqId = System.nanoTime()
+                val gate = Any()
+                var popupOpened = false
+                var earlySlmResult: com.lspledger.app.engine.LocalSlmResult? = null
+
+                // Start AI immediately at t=0ms
+                slmExecutor.execute {
+                    val slm = LocalSlmEngine.parseBillWithSelectedBackend(
                         context = ctx,
                         source = source,
                         rawText = rawText,
-                        amountCents = amountCents,
-                        type = instantType,
-                        suggestedCategory = initialCat,
-                        autoRunLocalAi = true
+                        categories = categories,
+                        customHabitPrompt = habitPrompt
                     )
+                    AppLogStore.log(
+                        ctx,
+                        "AI",
+                        "src=$source headstart ok=${slm.ok} ${slm.recordType.dbValue} cat=${slm.category} ${slm.latencyMs}ms"
+                    )
+                    val shouldDeliver = synchronized(gate) {
+                        if (popupOpened) {
+                            true
+                        } else {
+                            earlySlmResult = slm
+                            false
+                        }
+                    }
+                    if (shouldDeliver) {
+                        PendingAiTracker.deliver(reqId, slm)
+                    }
                 }
+
+                // Gracefully open bottom sheet after 1200ms so payment app animation finishes cleanly
+                mainHandler.postDelayed({
+                    val done = synchronized(gate) {
+                        if (popupOpened) return@postDelayed
+                        popupOpened = true
+                        earlySlmResult
+                    }
+                    if (done != null && done.ok) {
+                        val finalAmt = done.amountCents?.takeIf { it > 0L } ?: amountCents
+                        val summaryText = if (done.note.isNotBlank()) {
+                            "${done.note} · [AI ${done.latencyMs}ms] $rawText"
+                        } else {
+                            rawText
+                        }
+                        FloatingConfirmService.show(
+                            context = ctx,
+                            source = source,
+                            rawText = summaryText,
+                            amountCents = finalAmt,
+                            type = done.recordType,
+                            suggestedCategory = done.category
+                        )
+                    } else {
+                        FloatingConfirmService.show(
+                            context = ctx,
+                            source = source,
+                            rawText = rawText,
+                            amountCents = amountCents,
+                            type = instantType,
+                            suggestedCategory = initialCat,
+                            pendingAiRequestId = reqId
+                        )
+                    }
+                }, OVERLAY_HEADSTART_DELAY_MS)
+
                 result.putBoolean(KEY_OK, true)
-                result.putString(KEY_STATUS, "SLM_INSTANT_OVERLAY_ASYNC_AI")
+                result.putString(KEY_STATUS, "SLM_HEADSTART_DELAYED_OVERLAY")
                 return result
             }
 
@@ -194,7 +250,7 @@ class BillIngestProvider : ContentProvider() {
                         confidence = if (slm.ok) 0.95f else match.confidence,
                         status = if (slm.ok) "PENDING_OVERLAY_SLM" else "PENDING_OVERLAY"
                     )
-                    mainHandler.post {
+                    mainHandler.postDelayed({
                         FloatingConfirmService.show(
                             context = ctx,
                             source = source,
@@ -203,7 +259,7 @@ class BillIngestProvider : ContentProvider() {
                             type = finalType,
                             suggestedCategory = finalCategory
                         )
-                    }
+                    }, if (isFastPlanB && !bypassDedup) BGE_GRACEFUL_DELAY_MS else 0L)
                 } else {
                     val catId = repo.findCategoryIdByNameSync(finalCategory, finalType)
                     repo.addTransactionSync(
@@ -368,6 +424,8 @@ class BillIngestProvider : ContentProvider() {
         const val KEY_BYPASS_DEDUP = "bypass_dedup"
         const val KEY_OK = "ok"
         const val KEY_STATUS = "status"
+        private const val OVERLAY_HEADSTART_DELAY_MS = 1200L
+        private const val BGE_GRACEFUL_DELAY_MS = 800L
 
         private val ALLOWED_CALLER_PACKAGES = setOf(
             "com.lspledger.app",
