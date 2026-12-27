@@ -77,7 +77,22 @@ object BgeOnlineClassifier {
         val ruleEval = ruleEngine.evaluateRawBill(source, rawText, emptyList())
         val amountCents = ruleEval.amountCents
 
-        if (cleanText.contains("请收款") || cleanText.contains("待收款")) {
+        val isOutgoing = rawText.contains("isSend=1") ||
+            cleanText.contains("微信转账转出") ||
+            cleanText.contains("待对方收款") ||
+            cleanText.contains("发出转账") ||
+            cleanText.contains("已支付") ||
+            cleanText.contains("付款给")
+
+        // Only ignore INCOMING unaccepted transfer prompts ("待你收款" / "收到微信转账待收款").
+        // Outgoing transfers (isSend=1 / 待对方收款) already deducted money and MUST be recorded!
+        val isIncomingPending = !isOutgoing && (
+            cleanText.contains("待你收款") ||
+                cleanText.contains("收到微信转账待收款") ||
+                cleanText.contains("[转账] 请收款") ||
+                (cleanText.contains("请收款") && !cleanText.contains("已收款"))
+            )
+        if (isIncomingPending) {
             return LocalSlmResult(
                 ok = true,
                 isBill = false,
@@ -86,13 +101,13 @@ object BgeOnlineClassifier {
                 category = "其他支出",
                 note = cleanText.take(16),
                 latencyMs = System.currentTimeMillis() - startMs,
-                rawOutput = "BGE: non-bill prompt"
+                rawOutput = "BGE: incoming pending transfer ignored"
             )
         }
 
         val incHits = incomeCues.count { cleanText.contains(it) }
         val expHits = expenseCues.count { cleanText.contains(it) }
-        val predictedType = if (incHits > expHits) RecordType.INCOME else RecordType.EXPENSE
+        val predictedType = if (!isOutgoing && incHits > expHits) RecordType.INCOME else RecordType.EXPENSE
 
         val queryVec = BgeOnnxEncoder.encodeSync(context, cleanText)
             ?: return LocalSemanticClassifier.parseBillSync(context, source, rawText, categories)

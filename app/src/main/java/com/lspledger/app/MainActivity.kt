@@ -806,6 +806,73 @@ private fun SettingsPage(
                     onWebDavSynced = onWebDavSynced
                 )
             }
+
+            item(key = "diag_log_title") { SmallTitle(text = "诊断与运行日志") }
+            item(key = "diag_log_card") {
+                val logCtx = LocalContext.current
+                var showLogs by remember { mutableStateOf(false) }
+                var logText by remember { mutableStateOf("") }
+                Card(modifier = Modifier.fillMaxWidth()) {
+                    BasicComponent(
+                        title = "查看运行日志",
+                        summary = "记录 Hook 投递、本地 AI 识别耗时与 WebDAV 同步状态（不含任何密码）",
+                        onClick = {
+                            showLogs = !showLogs
+                            if (showLogs) {
+                                logText = com.lspledger.app.data.AppLogStore.readRecentLines(logCtx)
+                            }
+                        }
+                    )
+                    if (showLogs) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 14.dp, vertical = 10.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(200.dp)
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(MiuixTheme.colorScheme.surfaceVariant)
+                                    .padding(10.dp)
+                            ) {
+                                Text(
+                                    text = logText.ifBlank { "暂无运行日志" },
+                                    fontSize = 11.sp,
+                                    color = MiuixTheme.colorScheme.onSurface
+                                )
+                            }
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                top.yukonga.miuix.kmp.basic.Button(
+                                    onClick = {
+                                        logText = com.lspledger.app.data.AppLogStore.readRecentLines(logCtx)
+                                        val cm = logCtx.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+                                        cm.setPrimaryClip(android.content.ClipData.newPlainText("LspLedgerLog", logText))
+                                        android.widget.Toast.makeText(logCtx, "日志已复制到剪贴板", android.widget.Toast.LENGTH_SHORT).show()
+                                    },
+                                    modifier = Modifier.weight(1f)
+                                ) {
+                                    Text(text = "复制日志", fontSize = 13.sp)
+                                }
+                                top.yukonga.miuix.kmp.basic.Button(
+                                    onClick = {
+                                        com.lspledger.app.data.AppLogStore.clear(logCtx)
+                                        logText = "日志已清空"
+                                    },
+                                    modifier = Modifier.weight(0.7f)
+                                ) {
+                                    Text(text = "清空", fontSize = 13.sp)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
         }
     }
 }

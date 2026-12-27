@@ -3,6 +3,7 @@ package com.lspledger.app.sync
 import android.app.job.JobParameters
 import android.app.job.JobService
 import android.util.Log
+import com.lspledger.app.data.AppLogStore
 import com.lspledger.app.data.AppPreferences
 import com.lspledger.app.data.LedgerRepository
 import kotlinx.coroutines.CoroutineScope
@@ -44,10 +45,10 @@ class WebDavSyncJobService : JobService() {
                     is SyncResult.Success -> {
                         prefs.setLastWebDavSyncAt(System.currentTimeMillis())
                         prefs.setPendingWebDavSync(false)
-                        Log.i(TAG, "event=job_sync_ok bytes=${enc.size}")
+                        AppLogStore.log(appCtx, "WebDAV", "自动同步成功 (${enc.size} 字节)")
                     }
                     is SyncResult.Failure -> {
-                        Log.w(TAG, "event=job_sync_fail msg=${res.message}")
+                        AppLogStore.log(appCtx, "WebDAV", "自动同步失败：${res.message}")
                         // Retry on transient network/5xx failures; don't spin on 401/403 auth errors
                         needsReschedule = !res.message.contains("401") && !res.message.contains("403")
                     }

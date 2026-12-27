@@ -12,6 +12,7 @@ import android.os.Looper
 import android.provider.Settings
 import android.util.Log
 import android.widget.Toast
+import com.lspledger.app.data.AppLogStore
 import com.lspledger.app.data.AppPreferences
 import com.lspledger.app.data.LedgerRepository
 import com.lspledger.app.data.RecordType
@@ -95,9 +96,10 @@ class BillIngestProvider : ContentProvider() {
                     categories = categories,
                     customHabitPrompt = habitPrompt
                 )
-                Log.i(
-                    TAG,
-                    "event=slm_infer ok=${slm.ok} isBill=${slm.isBill} type=${slm.recordType} amt=${slm.amountCents} cat=${slm.category} ms=${slm.latencyMs}"
+                AppLogStore.log(
+                    ctx,
+                    "AI",
+                    "src=$source ok=${slm.ok} isBill=${slm.isBill} ${slm.recordType.dbValue} amt=${slm.amountCents ?: amountCents} cat=${slm.category} ${slm.latencyMs}ms"
                 )
 
                 // When handed over to Local AI, trust Local AI's full result (amount + type + category + note),

@@ -87,11 +87,25 @@ object LocalSemanticClassifier {
         val amountCents = ruleEval.amountCents
 
         // 1. Predict Expense vs Income using semantic cue weights
+        val isOutgoing = rawText.contains("isSend=1") ||
+            cleanText.contains("微信转账转出") ||
+            cleanText.contains("待对方收款") ||
+            cleanText.contains("发出转账") ||
+            cleanText.contains("已支付") ||
+            cleanText.contains("付款给")
+
         var incScore = 0.0
         var expScore = 0.5 // slight prior towards expense
         incomeCues.forEach { (k, w) -> if (cleanText.contains(k)) incScore += w }
         expenseCues.forEach { (k, w) -> if (cleanText.contains(k)) expScore += w }
-        if (cleanText.contains("请收款") || cleanText.contains("待收款")) {
+
+        val isIncomingPending = !isOutgoing && (
+            cleanText.contains("待你收款") ||
+                cleanText.contains("收到微信转账待收款") ||
+                cleanText.contains("[转账] 请收款") ||
+                (cleanText.contains("请收款") && !cleanText.contains("已收款"))
+            )
+        if (isIncomingPending) {
             return LocalSlmResult(
                 ok = true,
                 isBill = false,
@@ -100,10 +114,10 @@ object LocalSemanticClassifier {
                 category = "其他支出",
                 note = cleanText.take(16),
                 latencyMs = System.currentTimeMillis() - startMs,
-                rawOutput = "PlanB: non-bill pending prompt"
+                rawOutput = "PlanA-Ngram: incoming pending transfer ignored"
             )
         }
-        val predictedType = if (incScore > expScore) RecordType.INCOME else RecordType.EXPENSE
+        val predictedType = if (!isOutgoing && incScore > expScore) RecordType.INCOME else RecordType.EXPENSE
 
         // 2. Build character N-gram profile of query text
         val queryGrams = extractCharNgrams(cleanText)
