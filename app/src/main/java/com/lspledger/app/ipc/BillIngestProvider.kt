@@ -117,15 +117,22 @@ class BillIngestProvider : ContentProvider() {
                 var popupOpened = false
                 var earlySlmResult: com.lspledger.app.engine.LocalSlmResult? = null
 
+                // Elevate process via active Service BEFORE returning from ContentProvider so HyperOS GreezeManager cannot freeze AI
+                FloatingConfirmService.acquireAiKeepAlive(ctx)
+
                 // Start AI immediately at t=0ms
                 slmExecutor.execute {
-                    val slm = LocalSlmEngine.parseBillWithSelectedBackend(
-                        context = ctx,
-                        source = source,
-                        rawText = rawText,
-                        categories = categories,
-                        customHabitPrompt = habitPrompt
-                    )
+                    val slm = try {
+                        LocalSlmEngine.parseBillWithSelectedBackend(
+                            context = ctx,
+                            source = source,
+                            rawText = rawText,
+                            categories = categories,
+                            customHabitPrompt = habitPrompt
+                        )
+                    } finally {
+                        FloatingConfirmService.releaseAiKeepAlive(ctx)
+                    }
                     AppLogStore.log(
                         ctx,
                         "AI",
@@ -153,11 +160,7 @@ class BillIngestProvider : ContentProvider() {
                     }
                     if (done != null && done.ok) {
                         val finalAmt = done.amountCents?.takeIf { it > 0L } ?: amountCents
-                        val summaryText = if (done.note.isNotBlank()) {
-                            "${done.note} · [AI ${done.latencyMs}ms] $rawText"
-                        } else {
-                            rawText
-                        }
+                        val summaryText = done.note.ifBlank { rawText }
                         FloatingConfirmService.show(
                             context = ctx,
                             source = source,
@@ -293,8 +296,15 @@ class BillIngestProvider : ContentProvider() {
                 result.putBoolean(KEY_OK, true)
                 result.putString(KEY_STATUS, "SLM_PLAN_B_DONE")
             } else {
-                // Plan C (~1-2s): run asynchronously so payment app Binder thread never blocks
-                slmExecutor.execute(runSlmBlock)
+                // Elevate process via active Service BEFORE returning from ContentProvider so HyperOS GreezeManager cannot freeze AI
+                FloatingConfirmService.acquireAiKeepAlive(ctx)
+                slmExecutor.execute {
+                    try {
+                        runSlmBlock()
+                    } finally {
+                        FloatingConfirmService.releaseAiKeepAlive(ctx)
+                    }
+                }
                 result.putBoolean(KEY_OK, true)
                 result.putString(KEY_STATUS, "SLM_ASYNC_PROCESSING")
             }

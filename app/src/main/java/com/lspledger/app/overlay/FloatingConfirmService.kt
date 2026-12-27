@@ -94,6 +94,11 @@ class FloatingConfirmService : Service() {
     private var overlayGeneration = 0
     private val mainHandler = Handler(Looper.getMainLooper())
     private val slmExecutor = Executors.newSingleThreadExecutor()
+    private val keepAliveTimeoutRunnable = Runnable {
+        if (overlayView == null) {
+            stopSelf()
+        }
+    }
 
     private val hyperOsEaseOut = PathInterpolator(0.2f, 0.9f, 0.2f, 1.0f)
     private val hyperOsEaseIn = PathInterpolator(0.4f, 0.0f, 0.8f, 0.6f)
@@ -101,7 +106,25 @@ class FloatingConfirmService : Service() {
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        if (intent == null || !Settings.canDrawOverlays(this)) {
+        if (intent == null) {
+            if (overlayView == null) stopSelf(startId)
+            return START_NOT_STICKY
+        }
+        when (intent.action) {
+            ACTION_AI_KEEPALIVE -> {
+                // Keep Service active briefly while background AI runs so HyperOS GreezeManager cannot freeze the process
+                mainHandler.removeCallbacks(keepAliveTimeoutRunnable)
+                mainHandler.postDelayed(keepAliveTimeoutRunnable, 15_000L)
+                return START_NOT_STICKY
+            }
+            ACTION_AI_RELEASE -> {
+                mainHandler.removeCallbacks(keepAliveTimeoutRunnable)
+                if (overlayView == null) stopSelf(startId)
+                return START_NOT_STICKY
+            }
+        }
+        mainHandler.removeCallbacks(keepAliveTimeoutRunnable)
+        if (!Settings.canDrawOverlays(this)) {
             stopSelf(startId)
             return START_NOT_STICKY
         }
@@ -723,6 +746,8 @@ class FloatingConfirmService : Service() {
     }
 
     companion object {
+        const val ACTION_AI_KEEPALIVE = "com.lspledger.app.action.AI_KEEPALIVE"
+        const val ACTION_AI_RELEASE = "com.lspledger.app.action.AI_RELEASE"
         const val EXTRA_SOURCE = "source"
         const val EXTRA_RAW_TEXT = "raw_text"
         const val EXTRA_AMOUNT_CENTS = "amount_cents"
@@ -730,6 +755,18 @@ class FloatingConfirmService : Service() {
         const val EXTRA_CATEGORY = "category"
         const val EXTRA_AUTO_RUN_AI = "auto_run_ai"
         const val EXTRA_PENDING_AI_REQ_ID = "pending_ai_req_id"
+
+        fun acquireAiKeepAlive(context: Context) {
+            runCatching {
+                context.startService(Intent(context, FloatingConfirmService::class.java).setAction(ACTION_AI_KEEPALIVE))
+            }
+        }
+
+        fun releaseAiKeepAlive(context: Context) {
+            runCatching {
+                context.startService(Intent(context, FloatingConfirmService::class.java).setAction(ACTION_AI_RELEASE))
+            }
+        }
 
         fun show(
             context: Context,
