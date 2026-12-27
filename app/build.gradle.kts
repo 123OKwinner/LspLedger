@@ -76,6 +76,9 @@ dependencies {
     // Miuix HyperOS/MIUI style Compose UI
     implementation(libs.miuix.android)
 
+    // Real-time GPU frosted / liquid glass backdrop blur (Android 12+ RenderEffect, 120Hz smooth)
+    implementation("dev.chrisbanes.haze:haze:1.5.2")
+
     // Modern Xposed API (libxposed API 102) + DexKit for obfuscation-proof WeChat hooks
     compileOnly(libs.libxposed.api)
     implementation(libs.libxposed.service)

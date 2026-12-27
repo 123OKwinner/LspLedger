@@ -11,6 +11,7 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -18,18 +19,25 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
@@ -56,12 +64,22 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import dev.chrisbanes.haze.HazeState
+import dev.chrisbanes.haze.HazeStyle
+import dev.chrisbanes.haze.HazeTint
+import dev.chrisbanes.haze.hazeEffect
+import dev.chrisbanes.haze.hazeSource
+import kotlin.math.abs
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -207,6 +225,8 @@ private fun LspLedgerRootScreen() {
         monthTransactions.filter { it.type == RecordType.INCOME }.sumOf { it.amountCents }
     }
 
+    val hazeState = remember { HazeState() }
+
     Box(
         modifier = Modifier
             .fillMaxSize()
@@ -215,17 +235,18 @@ private fun LspLedgerRootScreen() {
         Scaffold(
             bottomBar = {
                 val currentPage by remember { derivedStateOf { pagerState.currentPage } }
-                AsteriskFloatingPillNavBar(
+                LiquidGlassFloatingNavBar(
                     items = navItems,
                     selectedIndex = currentPage,
+                    hazeState = hazeState,
                     onSelect = { index ->
                         if (index != pagerState.currentPage) {
                             scope.launch {
                                 pagerState.animateScrollToPage(
                                     page = index,
                                     animationSpec = spring(
-                                        dampingRatio = Spring.DampingRatioNoBouncy,
-                                        stiffness = Spring.StiffnessMediumLow
+                                        dampingRatio = 0.80f,
+                                        stiffness = 350f
                                     )
                                 )
                             }
@@ -266,7 +287,9 @@ private fun LspLedgerRootScreen() {
             HorizontalPager(
                 state = pagerState,
                 beyondViewportPageCount = 3,
-                modifier = Modifier.fillMaxSize()
+                modifier = Modifier
+                    .fillMaxSize()
+                    .hazeSource(state = hazeState)
             ) { page ->
                 when (page) {
                     0 -> BillsPage(
@@ -424,80 +447,183 @@ private fun LspLedgerRootScreen() {
     }
 }
 
+/**
+ * KernelSU / Miuix inspired Liquid Glass floating pill bottom navigation bar:
+ * - Real-time GPU frosted backdrop blur (Haze RenderEffect) + specular top-lit glass rim
+ * - Q-bouncy spring sliding glass droplet with velocity-coupled liquid squash & stretch
+ * - Bouncy icon pop + crisp haptic feedback on tab switch
+ */
 @Composable
-private fun AsteriskFloatingPillNavBar(
+private fun LiquidGlassFloatingNavBar(
     items: List<NavigationItem>,
     selectedIndex: Int,
+    hazeState: HazeState,
     onSelect: (Int) -> Unit
 ) {
+    val isDark = isSystemInDarkTheme()
+    val haptic = LocalHapticFeedback.current
+    val safeIndex = selectedIndex.coerceIn(0, (items.size - 1).coerceAtLeast(0))
+
+    // Q-bouncy spring position for the liquid glass droplet
+    val animatedPos by animateFloatAsState(
+        targetValue = safeIndex.toFloat(),
+        animationSpec = spring(
+            dampingRatio = 0.56f,
+            stiffness = 360f
+        ),
+        label = "liquid_glass_pos"
+    )
+    val motion = abs(animatedPos - safeIndex.toFloat())
+    val stretchX = 1f + (motion * 0.14f).coerceAtMost(0.16f)
+    val squashY = 1f - (motion * 0.08f).coerceAtMost(0.08f)
+
+    val glassBaseTint = if (isDark) {
+        Color(0xFF1C202A).copy(alpha = 0.56f)
+    } else {
+        Color.White.copy(alpha = 0.58f)
+    }
+    val glassSheen = Brush.verticalGradient(
+        colors = if (isDark) {
+            listOf(Color.White.copy(alpha = 0.12f), Color.Transparent)
+        } else {
+            listOf(Color.White.copy(alpha = 0.36f), Color.White.copy(alpha = 0.04f))
+        }
+    )
+    val glassRim = Brush.verticalGradient(
+        colors = if (isDark) {
+            listOf(Color.White.copy(alpha = 0.28f), Color.White.copy(alpha = 0.06f))
+        } else {
+            listOf(Color.White.copy(alpha = 0.85f), Color.Black.copy(alpha = 0.08f))
+        }
+    )
+    val dropletFill = Brush.verticalGradient(
+        colors = if (isDark) {
+            listOf(
+                MiuixTheme.colorScheme.primary.copy(alpha = 0.30f),
+                MiuixTheme.colorScheme.primary.copy(alpha = 0.16f)
+            )
+        } else {
+            listOf(
+                Color.White.copy(alpha = 0.82f),
+                MiuixTheme.colorScheme.primary.copy(alpha = 0.14f)
+            )
+        }
+    )
+    val dropletRim = Brush.verticalGradient(
+        colors = if (isDark) {
+            listOf(Color.White.copy(alpha = 0.34f), MiuixTheme.colorScheme.primary.copy(alpha = 0.18f))
+        } else {
+            listOf(Color.White.copy(alpha = 0.95f), MiuixTheme.colorScheme.primary.copy(alpha = 0.22f))
+        }
+    )
+
     Box(
         modifier = Modifier
             .fillMaxWidth()
             .navigationBarsPadding()
-            .padding(horizontal = 24.dp, vertical = 12.dp),
+            .padding(horizontal = 22.dp, vertical = 12.dp),
         contentAlignment = Alignment.Center
     ) {
-        Row(
+        BoxWithConstraints(
             modifier = Modifier
                 .fillMaxWidth()
+                .height(64.dp)
                 .shadow(
-                    elevation = 12.dp,
+                    elevation = 18.dp,
                     shape = RoundedCornerShape(999.dp),
-                    ambientColor = Color.Black.copy(alpha = 0.08f),
-                    spotColor = Color.Black.copy(alpha = 0.12f)
+                    ambientColor = Color.Black.copy(alpha = if (isDark) 0.35f else 0.12f),
+                    spotColor = Color.Black.copy(alpha = if (isDark) 0.45f else 0.16f)
                 )
                 .clip(RoundedCornerShape(999.dp))
-                .background(MiuixTheme.colorScheme.surfaceContainer)
-                .padding(horizontal = 6.dp, vertical = 6.dp),
-            horizontalArrangement = Arrangement.spacedBy(4.dp),
-            verticalAlignment = Alignment.CenterVertically
+                .hazeEffect(
+                    state = hazeState,
+                    style = HazeStyle(
+                        backgroundColor = glassBaseTint,
+                        tint = HazeTint(glassBaseTint),
+                        blurRadius = 22.dp,
+                        noiseFactor = 0.02f
+                    )
+                )
+                .background(glassSheen)
+                .border(width = 1.dp, brush = glassRim, shape = RoundedCornerShape(999.dp))
+                .padding(5.dp)
         ) {
-            items.forEachIndexed { index, item ->
-                val selected = index == selectedIndex
-                val pillBg by animateColorAsState(
-                    targetValue = if (selected) {
-                        MiuixTheme.colorScheme.primary.copy(alpha = 0.12f)
-                    } else {
-                        Color.Transparent
-                    },
-                    animationSpec = tween(180, easing = FastOutSlowInEasing),
-                    label = "pillBg_$index"
-                )
-                val tint by animateColorAsState(
-                    targetValue = if (selected) {
-                        MiuixTheme.colorScheme.primary
-                    } else {
-                        MiuixTheme.colorScheme.onSurfaceVariantSummary
-                    },
-                    animationSpec = tween(180, easing = FastOutSlowInEasing),
-                    label = "pillTint_$index"
-                )
-                Column(
-                    modifier = Modifier
-                        .weight(1f)
-                        .clip(RoundedCornerShape(999.dp))
-                        .background(pillBg)
-                        .clickable(
-                            interactionSource = remember { MutableInteractionSource() },
-                            indication = null,
-                            onClick = { onSelect(index) }
+            val itemWidth = maxWidth / items.size.coerceAtLeast(1)
+
+            // Sliding Q-bouncy liquid glass droplet indicator
+            Box(
+                modifier = Modifier
+                    .offset(x = itemWidth * animatedPos)
+                    .width(itemWidth)
+                    .fillMaxHeight()
+                    .graphicsLayer {
+                        scaleX = stretchX
+                        scaleY = squashY
+                    }
+                    .clip(RoundedCornerShape(999.dp))
+                    .background(dropletFill)
+                    .border(width = 0.9.dp, brush = dropletRim, shape = RoundedCornerShape(999.dp))
+            )
+
+            Row(
+                modifier = Modifier.fillMaxSize(),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                items.forEachIndexed { index, item ->
+                    val selected = index == safeIndex
+                    val tint by animateColorAsState(
+                        targetValue = if (selected) {
+                            MiuixTheme.colorScheme.primary
+                        } else {
+                            MiuixTheme.colorScheme.onSurfaceVariantSummary
+                        },
+                        animationSpec = tween(180, easing = FastOutSlowInEasing),
+                        label = "pillTint_$index"
+                    )
+                    val iconScale by animateFloatAsState(
+                        targetValue = if (selected) 1.12f else 0.96f,
+                        animationSpec = spring(
+                            dampingRatio = 0.45f,
+                            stiffness = 420f
+                        ),
+                        label = "pillScale_$index"
+                    )
+                    Column(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxHeight()
+                            .clip(RoundedCornerShape(999.dp))
+                            .clickable(
+                                interactionSource = remember { MutableInteractionSource() },
+                                indication = null,
+                                onClick = {
+                                    if (!selected) {
+                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    }
+                                    onSelect(index)
+                                }
+                            ),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.Center
+                    ) {
+                        Icon(
+                            imageVector = item.icon,
+                            contentDescription = item.label,
+                            tint = tint,
+                            modifier = Modifier
+                                .size(21.dp)
+                                .graphicsLayer {
+                                    scaleX = iconScale
+                                    scaleY = iconScale
+                                }
                         )
-                        .padding(vertical = 8.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(2.dp)
-                ) {
-                    Icon(
-                        imageVector = item.icon,
-                        contentDescription = item.label,
-                        tint = tint,
-                        modifier = Modifier.size(20.dp)
-                    )
-                    Text(
-                        text = item.label,
-                        fontSize = 11.sp,
-                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
-                        color = tint
-                    )
+                        Text(
+                            text = item.label,
+                            fontSize = 11.sp,
+                            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                            color = tint
+                        )
+                    }
                 }
             }
         }
