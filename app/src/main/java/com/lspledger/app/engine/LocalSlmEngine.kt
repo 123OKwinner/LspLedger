@@ -283,6 +283,8 @@ object LocalSlmEngine {
             append("<|im_start|>assistant\n{\"is_bill\":true,\"type\":\"INCOME\",\"amount\":50.0,\"category\":\"转账\",\"note\":\"张三转账\"}<|im_end|>\n")
             append("<|im_start|>user\n微信支付 | 瑞幸咖啡 付款14.90元<|im_end|>\n")
             append("<|im_start|>assistant\n{\"is_bill\":true,\"type\":\"EXPENSE\",\"amount\":14.9,\"category\":\"餐饮\",\"note\":\"瑞幸咖啡\"}<|im_end|>\n")
+            append("<|im_start|>user\n微信红包 | 发出红包 20.00元<|im_end|>\n")
+            append("<|im_start|>assistant\n{\"is_bill\":true,\"type\":\"EXPENSE\",\"amount\":20.0,\"category\":\"红包\",\"note\":\"微信红包\"}<|im_end|>\n")
             append("<|im_start|>user\n").append(cleanRaw).append("<|im_end|>\n")
             append("<|im_start|>assistant\n{")
         }
