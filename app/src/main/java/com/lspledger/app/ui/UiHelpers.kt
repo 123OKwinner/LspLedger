@@ -128,37 +128,25 @@ fun MiuixSegmentedSwitch(
     val squashY = 1f - (motion * 0.08f).coerceAtMost(0.08f)
 
     val trackBg = if (isDark) {
-        Color.White.copy(alpha = 0.06f)
+        Color.White.copy(alpha = 0.07f)
     } else {
-        Color.Black.copy(alpha = 0.045f)
+        Color.Black.copy(alpha = 0.05f)
     }
-    val trackRim = Brush.verticalGradient(
-        colors = if (isDark) {
-            listOf(Color.White.copy(alpha = 0.18f), Color.White.copy(alpha = 0.04f))
-        } else {
-            listOf(Color.Black.copy(alpha = 0.06f), Color.White.copy(alpha = 0.70f))
-        }
-    )
-    val dropletFill = Brush.verticalGradient(
-        colors = if (isDark) {
-            listOf(
-                accentColor.copy(alpha = 0.32f),
-                accentColor.copy(alpha = 0.16f)
-            )
-        } else {
-            listOf(
-                Color.White.copy(alpha = 0.92f),
-                accentColor.copy(alpha = 0.16f)
-            )
-        }
-    )
-    val dropletRim = Brush.verticalGradient(
-        colors = if (isDark) {
-            listOf(Color.White.copy(alpha = 0.34f), accentColor.copy(alpha = 0.22f))
-        } else {
-            listOf(Color.White.copy(alpha = 0.98f), accentColor.copy(alpha = 0.26f))
-        }
-    )
+    val trackBorder = if (isDark) {
+        Color.White.copy(alpha = 0.12f)
+    } else {
+        Color.Black.copy(alpha = 0.06f)
+    }
+    val dropletFill = if (isDark) {
+        accentColor.copy(alpha = 0.24f)
+    } else {
+        Color.White
+    }
+    val dropletBorder = if (isDark) {
+        accentColor.copy(alpha = 0.36f)
+    } else {
+        accentColor.copy(alpha = 0.22f)
+    }
 
     BoxWithConstraints(
         modifier = modifier
@@ -166,12 +154,12 @@ fun MiuixSegmentedSwitch(
             .height(44.dp)
             .clip(RoundedCornerShape(999.dp))
             .background(trackBg)
-            .border(width = 0.8.dp, brush = trackRim, shape = RoundedCornerShape(999.dp))
+            .border(width = 0.8.dp, color = trackBorder, shape = RoundedCornerShape(999.dp))
             .padding(4.dp)
     ) {
         val segmentWidth = maxWidth / options.size
 
-        // Q-bouncy liquid glass sliding droplet
+        // Q-bouncy solid-glass sliding droplet (no gradient fill)
         Box(
             modifier = Modifier
                 .offset(x = segmentWidth * animatedPos)
@@ -182,14 +170,14 @@ fun MiuixSegmentedSwitch(
                     scaleY = squashY
                 }
                 .shadow(
-                    elevation = if (isDark) 4.dp else 6.dp,
+                    elevation = if (isDark) 3.dp else 5.dp,
                     shape = RoundedCornerShape(999.dp),
-                    ambientColor = accentColor.copy(alpha = 0.18f),
-                    spotColor = accentColor.copy(alpha = 0.22f)
+                    ambientColor = Color.Black.copy(alpha = 0.08f),
+                    spotColor = Color.Black.copy(alpha = 0.12f)
                 )
                 .clip(RoundedCornerShape(999.dp))
                 .background(dropletFill)
-                .border(width = 0.9.dp, brush = dropletRim, shape = RoundedCornerShape(999.dp))
+                .border(width = 0.8.dp, color = dropletBorder, shape = RoundedCornerShape(999.dp))
         )
 
         Row(
@@ -272,36 +260,16 @@ fun LiquidGlassPill(
         animationSpec = spring(dampingRatio = 0.50f, stiffness = 420f),
         label = "glass_pill_scale"
     )
-    val fillBrush = Brush.verticalGradient(
-        colors = if (selected) {
-            if (isDark) {
-                listOf(accentColor.copy(alpha = 0.30f), accentColor.copy(alpha = 0.14f))
-            } else {
-                listOf(Color.White.copy(alpha = 0.88f), accentColor.copy(alpha = 0.18f))
-            }
-        } else {
-            if (isDark) {
-                listOf(accentColor.copy(alpha = 0.16f), accentColor.copy(alpha = 0.08f))
-            } else {
-                listOf(Color.White.copy(alpha = 0.72f), accentColor.copy(alpha = 0.10f))
-            }
-        }
-    )
-    val rimBrush = Brush.verticalGradient(
-        colors = if (selected) {
-            if (isDark) {
-                listOf(Color.White.copy(alpha = 0.36f), accentColor.copy(alpha = 0.35f))
-            } else {
-                listOf(Color.White.copy(alpha = 0.96f), accentColor.copy(alpha = 0.42f))
-            }
-        } else {
-            if (isDark) {
-                listOf(Color.White.copy(alpha = 0.22f), Color.White.copy(alpha = 0.06f))
-            } else {
-                listOf(Color.White.copy(alpha = 0.88f), accentColor.copy(alpha = 0.18f))
-            }
-        }
-    )
+    val fillColor = if (selected) {
+        accentColor.copy(alpha = if (isDark) 0.22f else 0.14f)
+    } else {
+        if (isDark) Color.White.copy(alpha = 0.07f) else Color.Black.copy(alpha = 0.045f)
+    }
+    val borderColor = if (selected) {
+        accentColor.copy(alpha = if (isDark) 0.42f else 0.32f)
+    } else {
+        if (isDark) Color.White.copy(alpha = 0.12f) else Color.Black.copy(alpha = 0.07f)
+    }
 
     val clickMod = if (onClick != null) {
         Modifier.clickable(
@@ -323,8 +291,8 @@ fun LiquidGlassPill(
                 scaleY = scale
             }
             .clip(RoundedCornerShape(999.dp))
-            .background(fillBrush)
-            .border(width = if (selected) 1.dp else 0.8.dp, brush = rimBrush, shape = RoundedCornerShape(999.dp))
+            .background(fillColor)
+            .border(width = if (selected) 1.dp else 0.8.dp, color = borderColor, shape = RoundedCornerShape(999.dp))
             .then(clickMod)
             .padding(contentPadding),
         horizontalArrangement = Arrangement.spacedBy(5.dp, Alignment.CenterHorizontally),

@@ -275,8 +275,9 @@ class FloatingConfirmService : Service() {
             setTextColor(Color.parseColor("#3D7EFF"))
             setPadding(dp(12), dp(7), dp(12), dp(7))
             background = GradientDrawable().apply {
-                setColor(Color.parseColor("#1F3D7EFF"))
-                cornerRadius = dp(12).toFloat()
+                setColor(Color.parseColor("#183D7EFF"))
+                setStroke(dp(1), Color.parseColor("#383D7EFF"))
+                cornerRadius = dp(999).toFloat()
             }
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.WRAP_CONTENT,
@@ -371,8 +372,9 @@ class FloatingConfirmService : Service() {
             typeToggleBtn.text = if (isExpense) "支出 ⇄" else "收入 ⇄"
             typeToggleBtn.setTextColor(accentColor)
             typeToggleBtn.background = GradientDrawable().apply {
-                setColor(if (isExpense) Color.parseColor("#24E5484D") else Color.parseColor("#2418A058"))
-                cornerRadius = dp(12).toFloat()
+                setColor(if (isExpense) Color.parseColor("#1FE5484D") else Color.parseColor("#1F18A058"))
+                setStroke(dp(1), if (isExpense) Color.parseColor("#44E5484D") else Color.parseColor("#4418A058"))
+                cornerRadius = dp(999).toFloat()
             }
             currencyLabel.setTextColor(accentColor)
             amountInput.setTextColor(accentColor)
@@ -380,7 +382,7 @@ class FloatingConfirmService : Service() {
                 btn.text = if (isExpense) "确认支出" else "确认收入"
                 btn.background = GradientDrawable().apply {
                     setColor(accentColor)
-                    cornerRadius = dp(12).toFloat()
+                    cornerRadius = dp(999).toFloat()
                 }
             }
 
@@ -418,6 +420,17 @@ class FloatingConfirmService : Service() {
                     val isSelected = cat.id == selectedCategory?.id
                     val catColor = runCatching { Color.parseColor(cat.colorHex) }.getOrDefault(Color.parseColor("#4D96FF"))
 
+                    val cellBgColor = if (isSelected) {
+                        Color.argb(if (isDark) 58 else 36, Color.red(catColor), Color.green(catColor), Color.blue(catColor))
+                    } else {
+                        chipUnselectedBg
+                    }
+                    val cellStrokeColor = if (isSelected) {
+                        Color.argb(if (isDark) 130 else 96, Color.red(catColor), Color.green(catColor), Color.blue(catColor))
+                    } else {
+                        glassBorderColor
+                    }
+
                     val cell = LinearLayout(this).apply {
                         orientation = LinearLayout.VERTICAL
                         gravity = Gravity.CENTER
@@ -426,11 +439,16 @@ class FloatingConfirmService : Service() {
                             if (colIdx < columns - 1) rightMargin = dp(8)
                         }
                         background = GradientDrawable().apply {
-                            setColor(if (isSelected) Color.parseColor("#3D7EFF") else chipUnselectedBg)
-                            cornerRadius = dp(12).toFloat()
-                            if (!isSelected) setStroke(dp(1), glassBorderColor)
+                            setColor(cellBgColor)
+                            cornerRadius = dp(16).toFloat()
+                            setStroke(dp(1), cellStrokeColor)
                         }
-                        setOnClickListener {
+                        if (isSelected) {
+                            scaleX = 1.03f
+                            scaleY = 1.03f
+                        }
+                        setOnClickListener { v ->
+                            v.performHapticFeedback(android.view.HapticFeedbackConstants.CLOCK_TICK)
                             userPickedCategory = true
                             selectedCategory = cat
                             rebuildChipsAndTypeUi()
@@ -441,7 +459,7 @@ class FloatingConfirmService : Service() {
                         setImageDrawable(
                             OverlayVectorIcon(
                                 iconKey = cat.iconKey,
-                                tintColor = if (isSelected) Color.WHITE else catColor,
+                                tintColor = catColor,
                                 sizePx = dp(20)
                             )
                         )
@@ -454,7 +472,7 @@ class FloatingConfirmService : Service() {
                         text = cat.name
                         setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
                         paint.isFakeBoldText = isSelected
-                        setTextColor(if (isSelected) Color.WHITE else primaryTextColor)
+                        setTextColor(if (isSelected) catColor else primaryTextColor)
                         maxLines = 1
                         gravity = Gravity.CENTER
                     }
@@ -568,7 +586,7 @@ class FloatingConfirmService : Service() {
             setTextColor(primaryTextColor)
             background = GradientDrawable().apply {
                 setColor(chipUnselectedBg)
-                cornerRadius = dp(12).toFloat()
+                cornerRadius = dp(999).toFloat()
                 setStroke(dp(1), glassBorderColor)
             }
             layoutParams = LinearLayout.LayoutParams(0, dp(50), 1f).apply {
@@ -590,7 +608,7 @@ class FloatingConfirmService : Service() {
                     if (currentType == RecordType.EXPENSE) Color.parseColor("#E5484D")
                     else Color.parseColor("#18A058")
                 )
-                cornerRadius = dp(12).toFloat()
+                cornerRadius = dp(999).toFloat()
             }
             layoutParams = LinearLayout.LayoutParams(0, dp(50), 1.4f)
             setOnClickListener {

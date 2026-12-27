@@ -269,25 +269,16 @@ private fun LspLedgerRootScreen() {
                 ) {
                     val isDarkFab = isSystemInDarkTheme()
                     val fabHaptic = LocalHapticFeedback.current
-                    val fabTint = if (isDarkFab) {
-                        MiuixTheme.colorScheme.primary.copy(alpha = 0.68f)
-                    } else {
-                        MiuixTheme.colorScheme.primary.copy(alpha = 0.78f)
-                    }
-                    val fabRim = Brush.verticalGradient(
-                        colors = listOf(
-                            Color.White.copy(alpha = if (isDarkFab) 0.45f else 0.80f),
-                            MiuixTheme.colorScheme.primary.copy(alpha = 0.35f)
-                        )
-                    )
+                    val fabTint = MiuixTheme.colorScheme.primary.copy(alpha = if (isDarkFab) 0.76f else 0.86f)
+                    val fabBorder = Color.White.copy(alpha = if (isDarkFab) 0.22f else 0.45f)
                     Box(
                         modifier = Modifier
                             .size(56.dp)
                             .shadow(
                                 elevation = 14.dp,
                                 shape = RoundedCornerShape(999.dp),
-                                ambientColor = MiuixTheme.colorScheme.primary.copy(alpha = 0.30f),
-                                spotColor = MiuixTheme.colorScheme.primary.copy(alpha = 0.38f)
+                                ambientColor = MiuixTheme.colorScheme.primary.copy(alpha = 0.28f),
+                                spotColor = MiuixTheme.colorScheme.primary.copy(alpha = 0.34f)
                             )
                             .clip(RoundedCornerShape(999.dp))
                             .hazeEffect(
@@ -299,12 +290,7 @@ private fun LspLedgerRootScreen() {
                                     noiseFactor = 0.02f
                                 )
                             )
-                            .background(
-                                Brush.verticalGradient(
-                                    listOf(Color.White.copy(alpha = 0.24f), Color.Transparent)
-                                )
-                            )
-                            .border(width = 1.dp, brush = fabRim, shape = RoundedCornerShape(999.dp))
+                            .border(width = 1.dp, color = fabBorder, shape = RoundedCornerShape(999.dp))
                             .clickable(
                                 interactionSource = remember { MutableInteractionSource() },
                                 indication = null
@@ -521,44 +507,21 @@ private fun LiquidGlassFloatingNavBar(
     val squashY = 1f - (motion * 0.08f).coerceAtMost(0.08f)
 
     val glassBaseTint = if (isDark) {
-        Color(0xFF1C202A).copy(alpha = 0.56f)
+        Color(0xFF1C202A).copy(alpha = 0.62f)
     } else {
-        Color.White.copy(alpha = 0.58f)
+        Color.White.copy(alpha = 0.68f)
     }
-    val glassSheen = Brush.verticalGradient(
-        colors = if (isDark) {
-            listOf(Color.White.copy(alpha = 0.12f), Color.Transparent)
-        } else {
-            listOf(Color.White.copy(alpha = 0.36f), Color.White.copy(alpha = 0.04f))
-        }
-    )
-    val glassRim = Brush.verticalGradient(
-        colors = if (isDark) {
-            listOf(Color.White.copy(alpha = 0.28f), Color.White.copy(alpha = 0.06f))
-        } else {
-            listOf(Color.White.copy(alpha = 0.85f), Color.Black.copy(alpha = 0.08f))
-        }
-    )
-    val dropletFill = Brush.verticalGradient(
-        colors = if (isDark) {
-            listOf(
-                MiuixTheme.colorScheme.primary.copy(alpha = 0.30f),
-                MiuixTheme.colorScheme.primary.copy(alpha = 0.16f)
-            )
-        } else {
-            listOf(
-                Color.White.copy(alpha = 0.82f),
-                MiuixTheme.colorScheme.primary.copy(alpha = 0.14f)
-            )
-        }
-    )
-    val dropletRim = Brush.verticalGradient(
-        colors = if (isDark) {
-            listOf(Color.White.copy(alpha = 0.34f), MiuixTheme.colorScheme.primary.copy(alpha = 0.18f))
-        } else {
-            listOf(Color.White.copy(alpha = 0.95f), MiuixTheme.colorScheme.primary.copy(alpha = 0.22f))
-        }
-    )
+    val glassBorder = if (isDark) {
+        Color.White.copy(alpha = 0.16f)
+    } else {
+        Color.White.copy(alpha = 0.75f)
+    }
+    val dropletFill = if (isDark) {
+        MiuixTheme.colorScheme.primary.copy(alpha = 0.24f)
+    } else {
+        MiuixTheme.colorScheme.primary.copy(alpha = 0.14f)
+    }
+    val dropletBorder = MiuixTheme.colorScheme.primary.copy(alpha = if (isDark) 0.34f else 0.22f)
 
     Box(
         modifier = Modifier
@@ -572,10 +535,10 @@ private fun LiquidGlassFloatingNavBar(
                 .fillMaxWidth()
                 .height(64.dp)
                 .shadow(
-                    elevation = 18.dp,
+                    elevation = 16.dp,
                     shape = RoundedCornerShape(999.dp),
-                    ambientColor = Color.Black.copy(alpha = if (isDark) 0.35f else 0.12f),
-                    spotColor = Color.Black.copy(alpha = if (isDark) 0.45f else 0.16f)
+                    ambientColor = Color.Black.copy(alpha = if (isDark) 0.32f else 0.10f),
+                    spotColor = Color.Black.copy(alpha = if (isDark) 0.42f else 0.14f)
                 )
                 .clip(RoundedCornerShape(999.dp))
                 .hazeEffect(
@@ -587,13 +550,12 @@ private fun LiquidGlassFloatingNavBar(
                         noiseFactor = 0.02f
                     )
                 )
-                .background(glassSheen)
-                .border(width = 1.dp, brush = glassRim, shape = RoundedCornerShape(999.dp))
+                .border(width = 1.dp, color = glassBorder, shape = RoundedCornerShape(999.dp))
                 .padding(5.dp)
         ) {
             val itemWidth = maxWidth / items.size.coerceAtLeast(1)
 
-            // Sliding Q-bouncy liquid glass droplet indicator
+            // Sliding Q-bouncy solid-glass droplet indicator (no gradient fill)
             Box(
                 modifier = Modifier
                     .offset(x = itemWidth * animatedPos)
@@ -605,7 +567,7 @@ private fun LiquidGlassFloatingNavBar(
                     }
                     .clip(RoundedCornerShape(999.dp))
                     .background(dropletFill)
-                    .border(width = 0.9.dp, brush = dropletRim, shape = RoundedCornerShape(999.dp))
+                    .border(width = 0.8.dp, color = dropletBorder, shape = RoundedCornerShape(999.dp))
             )
 
             Row(
