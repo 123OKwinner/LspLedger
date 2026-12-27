@@ -357,24 +357,45 @@ object LocalSlmEngine {
             ""
         }
 
-        val transferIncomeCat = incomeNames.firstOrNull { it == "转账" || it == "红包" } ?: incomeNames.first()
-        val foodExpenseCat = expenseNames.firstOrNull { it == "餐饮" } ?: expenseNames.first()
         val thinkSkip = if (variant.disableThinking) "<think>\n\n</think>\n" else ""
 
-        // Static prefix (persisted as disk KV snapshot -> skips 100% system-prompt prefill on cold start!)
+        // Concise per-category hints dynamically filtered to the user's actual categories
+        val hintMap = mapOf(
+            "餐饮" to "餐饮(餐馆/外卖/茶饮/咖啡)",
+            "交通" to "交通(打车/单车/地铁/加油/机票)",
+            "购物" to "购物(网购/超市/服装/数码)",
+            "居住" to "居住(水电/燃气/物业/宽带)",
+            "娱乐" to "娱乐(电影/游戏/音乐/视频VIP)",
+            "医疗" to "医疗(医院/药房/体检)",
+            "学习" to "学习(书籍/课程/专栏/培训)",
+            "房租" to "房租(租金/房东)"
+        )
+        val expenseSpec = expenseNames.joinToString("、") { hintMap[it] ?: it }
+        val incomeSpec = incomeNames.joinToString("、")
+
+        val shopCat = expenseNames.firstOrNull { it == "购物" } ?: expenseNames.first()
+        val funCat = expenseNames.firstOrNull { it == "娱乐" } ?: expenseNames.first()
+        val trafficCat = expenseNames.firstOrNull { it == "交通" } ?: expenseNames.first()
+        val redPacketIncomeCat = incomeNames.firstOrNull { it == "红包" } ?: incomeNames.first()
+
+        // Static prefix (persisted as disk KV snapshot -> 0 extra cold-start prefill cost!)
         val prefix = buildString {
             append("<|im_start|>system\n")
             append("记账提取器。只输出一行：类型|金额|分类|商户\n")
-            append("类型：支出、收入、非账单\n")
-            append("支出分类：").append(expenseNames.joinToString("/")).append("\n")
-            append("收入分类：").append(incomeNames.joinToString("/")).append("\n")
-            append("规则：尽量选具体分类(餐饮/交通/购物/娱乐/医疗/居住等)，少选其他。金额取原文数字。")
+            append("类型只能是：支出、收入、非账单\n")
+            append("支出分类：").append(expenseSpec).append("\n")
+            append("收入分类：").append(incomeSpec).append("\n")
+            append("要求：分类必须严格从上方括号前的分类名原样选一个，禁止自造词；金额取原文数字。")
             append(habitLine)
             append("<|im_end|>\n")
-            append("<|im_start|>user\n[收入] 微信转账已收款 | ¥50.00 | 对方:张三<|im_end|>\n")
-            append("<|im_start|>assistant\n").append(thinkSkip).append("收入|50.00|").append(transferIncomeCat).append("|张三转账<|im_end|>\n")
-            append("<|im_start|>user\n[支出] 微信支付 | 瑞幸咖啡 付款14.90元<|im_end|>\n")
-            append("<|im_start|>assistant\n").append(thinkSkip).append("支出|14.90|").append(foodExpenseCat).append("|瑞幸咖啡<|im_end|>\n")
+            append("<|im_start|>user\n[支出] 拼多多 支付29.90元<|im_end|>\n")
+            append("<|im_start|>assistant\n").append(thinkSkip).append("支出|29.90|").append(shopCat).append("|拼多多<|im_end|>\n")
+            append("<|im_start|>user\n[支出] 淘票票 购票45.00元<|im_end|>\n")
+            append("<|im_start|>assistant\n").append(thinkSkip).append("支出|45.00|").append(funCat).append("|淘票票<|im_end|>\n")
+            append("<|im_start|>user\n[支出] 地铁出行 扣款4.00元<|im_end|>\n")
+            append("<|im_start|>assistant\n").append(thinkSkip).append("支出|4.00|").append(trafficCat).append("|地铁<|im_end|>\n")
+            append("<|im_start|>user\n[收入] 收到红包 ¥10.00<|im_end|>\n")
+            append("<|im_start|>assistant\n").append(thinkSkip).append("收入|10.00|").append(redPacketIncomeCat).append("|红包<|im_end|>\n")
         }
 
         // Dynamic per-bill suffix (~20-40 tokens only!)

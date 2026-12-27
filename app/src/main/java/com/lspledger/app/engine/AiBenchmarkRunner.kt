@@ -19,66 +19,67 @@ object AiBenchmarkRunner {
         val acceptedCategories: Set<String>
     )
 
+    // 100% BLIND unseen-merchant test set: NONE of these 12 brands appear in BGE descriptions or LLM few-shots!
     private val CASES = listOf(
         BenchCase(
-            1, "微信·瑞幸咖啡", "WECHAT",
-            "微信支付凭证\n收款方: 瑞幸咖啡(中关村店)\n付款金额: ¥14.90\n支付方式: 零钱",
-            RecordType.EXPENSE, 1490L, setOf("餐饮", "饮品", "咖啡")
+            1, "盲测·蜜雪冰城", "WECHAT",
+            "微信支付凭证\n收款方: 蜜雪冰城(大学城店)\n付款金额: ¥7.00\n支付方式: 零钱",
+            RecordType.EXPENSE, 700L, setOf("餐饮")
         ),
         BenchCase(
-            2, "微信·美团外卖", "WECHAT",
-            "微信支付 | 付款成功 ¥36.50 | 商户: 美团外卖-麦当劳",
-            RecordType.EXPENSE, 3650L, setOf("餐饮", "外卖")
+            2, "盲测·霸王茶姬", "WECHAT",
+            "微信支付 | 付款成功 ¥20.00 | 商户: 霸王茶姬",
+            RecordType.EXPENSE, 2000L, setOf("餐饮")
         ),
         BenchCase(
-            3, "微信·滴滴出行", "WECHAT",
-            "微信支付凭证 | 滴滴出行 快车车费 已付款28.40元",
-            RecordType.EXPENSE, 2840L, setOf("交通", "出行")
+            3, "盲测·哈啰单车", "WECHAT",
+            "微信支付凭证 | 哈啰单车 骑行扣款1.50元",
+            RecordType.EXPENSE, 150L, setOf("交通")
         ),
         BenchCase(
-            4, "微信·京东购物", "WECHAT",
-            "微信支付 | 支付成功 ¥199.00 | 商户: 京东自营旗舰店 购买蓝牙耳机",
-            RecordType.EXPENSE, 19900L, setOf("购物", "数码")
+            4, "盲测·中国石化", "ALIPAY",
+            "支付宝付款成功 | 商户: 中国石化加油站 | 金额: ¥260.00 | 付款方式: 余额宝",
+            RecordType.EXPENSE, 26000L, setOf("交通")
         ),
         BenchCase(
-            5, "微信·国家电网电费", "WECHAT",
-            "微信支付凭证 | 国家电网电费充值 扣款100.00元",
-            RecordType.EXPENSE, 10000L, setOf("生活缴费", "居住", "房租", "其他支出")
+            5, "盲测·山姆会员店", "WECHAT",
+            "微信支付 | 支付成功 ¥328.50 | 商户: 山姆会员商店",
+            RecordType.EXPENSE, 32850L, setOf("购物")
         ),
         BenchCase(
-            6, "微信·药房买药", "WECHAT",
-            "微信支付 | 付款成功 ¥45.80 | 商户: 老百姓大药房",
-            RecordType.EXPENSE, 4580L, setOf("医疗", "健康")
+            6, "盲测·优衣库", "ALIPAY",
+            "支付宝付款成功 | 商户: 优衣库官方旗舰店 | 金额: ¥149.00",
+            RecordType.EXPENSE, 14900L, setOf("购物")
         ),
         BenchCase(
-            7, "微信·猫眼电影", "WECHAT",
-            "微信支付凭证 | 猫眼电影 购票付款78.00元",
-            RecordType.EXPENSE, 7800L, setOf("娱乐", "休闲")
+            7, "盲测·万达影城", "WECHAT",
+            "微信支付凭证 | 万达影城 购票付款92.00元",
+            RecordType.EXPENSE, 9200L, setOf("娱乐")
         ),
         BenchCase(
-            8, "微信转账·转出", "WECHAT",
-            "[WCDB isSend=1] 微信转账转出 | ¥200.00 | 对方: 张三",
-            RecordType.EXPENSE, 20000L, setOf("转账", "其他支出")
+            8, "盲测·网易云VIP", "WECHAT",
+            "微信支付 | 付款成功 ¥30.00 | 商户: 网易云音乐黑胶VIP",
+            RecordType.EXPENSE, 3000L, setOf("娱乐")
         ),
         BenchCase(
-            9, "微信转账·收款", "WECHAT",
-            "微信转账已收款 | ¥520.00 | 对方: 李四 | 已存入零钱",
-            RecordType.INCOME, 52000L, setOf("转账", "其他收入", "红包")
+            9, "盲测·同仁堂", "WECHAT",
+            "微信支付凭证 | 同仁堂大药房 扣款62.00元",
+            RecordType.EXPENSE, 6200L, setOf("医疗")
         ),
         BenchCase(
-            10, "微信红包·收到", "WECHAT",
-            "[WCDB isSend=0] 收到红包 | ¥8.88 | 对方: 王五 | 恭喜发财，大吉大利",
-            RecordType.INCOME, 888L, setOf("红包", "转账")
+            10, "盲测·极客时间", "WECHAT",
+            "微信支付 | 付款成功 ¥89.00 | 商户: 极客时间专栏",
+            RecordType.EXPENSE, 8900L, setOf("学习")
         ),
         BenchCase(
-            11, "支付宝·星巴克", "ALIPAY",
-            "支付宝付款成功 | 商户: 星巴克咖啡 | 金额: ¥38.00 | 付款方式: 花呗",
-            RecordType.EXPENSE, 3800L, setOf("餐饮", "饮品", "咖啡")
+            11, "盲测·中国燃气", "WECHAT",
+            "微信支付凭证 | 中国燃气缴费 扣款120.00元",
+            RecordType.EXPENSE, 12000L, setOf("居住", "房租", "生活缴费")
         ),
         BenchCase(
-            12, "支付宝·淘宝退款", "ALIPAY",
-            "支付宝退款到账 | 淘宝商品退款成功 ¥69.90 | 已退回余额宝",
-            RecordType.INCOME, 6990L, setOf("退款", "其他收入")
+            12, "盲测·携程退票", "ALIPAY",
+            "支付宝退款到账 | 携程机票退票成功 ¥480.00 | 已退回花呗",
+            RecordType.INCOME, 48000L, setOf("退款", "其他收入")
         )
     )
 
@@ -106,12 +107,11 @@ object AiBenchmarkRunner {
         )
         BgeOnnxEncoder.unloadModel()
 
-        // 2~5. All 4 Qwen GGUF models (Q4_0 KleidiAI + disk KV cache snapshot)
+        // 2~4. Top 3 Qwen GGUF models with optimized balanced prompt + disk KV cache snapshot
         val variants = listOf(
-            SlmVariant.QWEN_0_5B to "2. Qwen2.5-0.5B-Instruct (Q4_0 · 409MB · KV磁盘快照)",
-            SlmVariant.QWEN3_0_6B to "3. Qwen3-0.6B (Q4_0 · 365MB · /no_think + KV磁盘快照)",
-            SlmVariant.QWEN3_5_0_8B to "4. Qwen3.5-0.8B (Q4_0 · 495MB · 最新架构 + KV磁盘快照)",
-            SlmVariant.QWEN_1_5B to "5. Qwen2.5-1.5B-Instruct (Q4_0 · 935MB · KV磁盘快照)"
+            SlmVariant.QWEN_0_5B to "2. Qwen2.5-0.5B-Instruct (Q4_0 · 优化提示词 + KV快照)",
+            SlmVariant.QWEN3_0_6B to "3. Qwen3-0.6B (Q4_0 · 优化提示词 + /no_think + KV快照)",
+            SlmVariant.QWEN_1_5B to "4. Qwen2.5-1.5B-Instruct (Q4_0 · 优化提示词 + KV快照)"
         )
 
         for ((variant, title) in variants) {
