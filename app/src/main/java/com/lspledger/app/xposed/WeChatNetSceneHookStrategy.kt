@@ -250,7 +250,12 @@ class WeChatNetSceneHookStrategy(
     }
 
     private fun formatRemitPayload(cls: String, json: JSONObject): String? {
-        // Ignore pre-payment QR code scan queries where fee is 0 and no transaction status exists
+        // 1. Ignore pre-payment order creation CGI (contains req_key) that fires BEFORE password/fingerprint completes
+        if (json.has("req_key")) {
+            return null
+        }
+
+        // 2. Ignore pre-payment QR code scan queries where fee is 0 and no transaction status exists
         val feeRaw = json.opt("fee")?.toString()?.trim().orEmpty()
         val feeCents: Long = when {
             feeRaw.isEmpty() -> 0L
@@ -266,11 +271,17 @@ class WeChatNetSceneHookStrategy(
         val isPayer = json.optBoolean("is_payer", false)
         val statusName = json.optString("trans_status_name").ifBlank { json.optString("status_desc") }
         val isPending = transStatus == 2000 || statusName.contains("待")
+        // 3. Do NOT pop up on unaccepted incoming transfer detail queries ("待你收款")
+        if (isPending) {
+            return null
+        }
+
+        val isAcceptConfirm = !hasIsPayer && json.has("payer") && json.has("receiver") && feeCents > 0L
         val rawName = if (isPayer) json.optString("receiver_name") else json.optString("payer_name")
         val chatUser = WeChatRuntimeCache.resolveUser(rawName)
         val payTools = WeChatRuntimeCache.getPayTools()
         val direction = when {
-            isPending -> "收到微信转账待收款"
+            isAcceptConfirm -> "微信转账已收款"
             !hasIsPayer -> "微信转账"
             isPayer -> "微信转账转出"
             else -> "微信转账已收款"

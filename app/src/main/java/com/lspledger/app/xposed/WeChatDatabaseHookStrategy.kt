@@ -95,13 +95,15 @@ class WeChatDatabaseHookStrategy(
                 content
             }
             TABLE_APP_MESSAGE -> {
-                if (type != APPMSG_TYPE_TRANSFER && type != APPMSG_TYPE_ARTICLE) return
+                // Skip AppMessage type=2000 (transfer summary): it lacks isSend/paysubtype and fires prematurely
+                // before the user accepts an incoming transfer; table=message type=419430449 carries full status.
+                if (type != APPMSG_TYPE_ARTICLE) return
                 val xml = values.getAsString("xml").orEmpty().trim()
                 val title = values.getAsString("title").orEmpty().trim()
                 val desc = values.getAsString("description").orEmpty().trim()
                 val combined = xml.ifEmpty { listOf(title, desc).filter { it.isNotEmpty() }.joinToString(" | ") }
                 if (combined.isEmpty()) return
-                if (type == APPMSG_TYPE_ARTICLE && !SYSTEM_BILL_KEYWORDS.any { combined.contains(it) }) {
+                if (!SYSTEM_BILL_KEYWORDS.any { combined.contains(it) }) {
                     return
                 }
                 combined
