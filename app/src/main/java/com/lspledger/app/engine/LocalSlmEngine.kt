@@ -311,87 +311,90 @@ object LocalSlmEngine {
         if (!LocalSlmNative.isLibraryLoaded) {
             return LocalSlmResult(ok = false, error = "本地推理库未加载")
         }
-        if (!ensureLoadedSync(context, variant)) {
-            return LocalSlmResult(ok = false, error = "未找到 ${variant.displayName} 或加载失败，请先下载模型")
-        }
 
-        val expenseNames = categories.filter { it.type == RecordType.EXPENSE }.map { it.name }
-            .ifEmpty { listOf("餐饮", "交通", "购物", "娱乐", "生活缴费", "医疗", "红包", "转账", "其他支出") }
-        val incomeNames = categories.filter { it.type == RecordType.INCOME }.map { it.name }
-            .ifEmpty { listOf("工资", "红包", "转账", "退款", "理财收益", "其他收入") }
-
-        val definiteDir = detectDefiniteDirection(rawText)
-        val cleanRaw = preprocessRawForSlm(rawText)
-        val dirHint = when (definiteDir) {
-            RecordType.EXPENSE -> "[支出] "
-            RecordType.INCOME -> "[收入] "
-            null -> ""
-        }
-        val habitLine = if (customHabitPrompt.isNotBlank()) {
-            "\n偏好：${customHabitPrompt.trim().take(80)}"
-        } else {
-            ""
-        }
-
-        val shopCat = expenseNames.firstOrNull { it == "购物" } ?: expenseNames.first()
-        val funCat = expenseNames.firstOrNull { it == "娱乐" } ?: expenseNames.first()
-        val outTransferCat = expenseNames.firstOrNull { it == "转账" } ?: expenseNames.firstOrNull { it == "其他支出" } ?: expenseNames.first()
-        val inTransferCat = incomeNames.firstOrNull { it == "转账" } ?: incomeNames.firstOrNull { it == "其他收入" } ?: incomeNames.first()
-
-        // Static prefix (persisted as disk KV snapshot -> 0 extra cold-start prefill cost!)
-        // 1. First-person perspective: "你是手机主人，收款方是收你钱的商家，属于支出"
-        // 2. Concise 4-field output (类型|金额|分类|简短商户备注, note capped at 2-6 chars -> minimal token overhead)
-        val prefix = buildString {
-            append("<|im_start|>system\n")
-            append("你是手机主人的记账助手，以付款/收款当事人视角判断：微信支付凭证里的「收款方」是收你钱的商家，属于支出。\n")
-            append("只输出一行：类型|金额|分类|备注\n")
-            append("类型：支出、收入、非账单；备注只写2到6字商户名或对象（如瑞幸咖啡、张三转账）。\n")
-            append("支出分类：").append(expenseNames.joinToString("/")).append("\n")
-            append("收入分类：").append(incomeNames.joinToString("/")).append("\n")
-            append("提示：电影音乐会员=娱乐，水电燃气物业=居住，药房医院=医疗，书课专栏=学习，单车加油打车=交通，网购超市服装=购物。分类必须原样选上方名称。")
-            append(habitLine)
-            append("<|im_end|>\n")
-            append("<|im_start|>user\n[收入] 微信转账已收款 | ¥50.00 | 对方:李四<|im_end|>\n")
-            append("<|im_start|>assistant\n收入|50.00|").append(inTransferCat).append("|李四转账<|im_end|>\n")
-            append("<|im_start|>user\n[支出] 微信支付 | 拼多多 支付29.90元<|im_end|>\n")
-            append("<|im_start|>assistant\n支出|29.90|").append(shopCat).append("|拼多多<|im_end|>\n")
-            append("<|im_start|>user\n[支出] 微信支付 | 淘票票 购票45.00元<|im_end|>\n")
-            append("<|im_start|>assistant\n支出|45.00|").append(funCat).append("|淘票票<|im_end|>\n")
-            append("<|im_start|>user\n[支出] 微信转账转出 | ¥200.00 | 对方:张三<|im_end|>\n")
-            append("<|im_start|>assistant\n支出|200.00|").append(outTransferCat).append("|张三转账<|im_end|>\n")
-        }
-
-        // Dynamic per-bill suffix (~20-40 tokens only!)
-        val suffix = "<|im_start|>user\n$dirHint$cleanRaw<|im_end|>\n<|im_start|>assistant\n"
-
-        // Disk-persisted KV cache snapshot path keyed by (variant + prefix hash)
-        val kvDir = File(getModelsDir(context), "kvcache").apply { if (!exists()) mkdirs() }
-        val kvKey = "${variant.name}_${prefix.hashCode().toUInt().toString(16)}"
-        val kvCachePath = File(kvDir, "$kvKey.kvcache").absolutePath
-
-        // Boost thread priority briefly so Snapdragon 8 Gen 2 schedules inference on big cores
+        // Run model load (so llama.cpp worker pool inherits nice=+2) and inference slightly below normal priority.
+        // Foreground 120Hz UI / RenderThread (nice=-4..-8) always preempts AI -> zero UI stutter,
+        // while avoiding Android's THREAD_PRIORITY_BACKGROUND (+10) CPU frequency cap.
         val prevPriority = android.os.Process.getThreadPriority(android.os.Process.myTid())
-        val rawGen = try {
-            android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_URGENT_DISPLAY)
-            LocalSlmNative.nativeInferWithPrefixCache(prefix, suffix, kvCachePath, 22)
+        try {
+            android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_DEFAULT + 2)
+            if (!ensureLoadedSync(context, variant)) {
+                return LocalSlmResult(ok = false, error = "未找到 ${variant.displayName} 或加载失败，请先下载模型")
+            }
+
+            val expenseNames = categories.filter { it.type == RecordType.EXPENSE }.map { it.name }
+                .ifEmpty { listOf("餐饮", "交通", "购物", "娱乐", "生活缴费", "医疗", "红包", "转账", "其他支出") }
+            val incomeNames = categories.filter { it.type == RecordType.INCOME }.map { it.name }
+                .ifEmpty { listOf("工资", "红包", "转账", "退款", "理财收益", "其他收入") }
+
+            val definiteDir = detectDefiniteDirection(rawText)
+            val cleanRaw = preprocessRawForSlm(rawText)
+            val dirHint = when (definiteDir) {
+                RecordType.EXPENSE -> "[支出] "
+                RecordType.INCOME -> "[收入] "
+                null -> ""
+            }
+            val habitLine = if (customHabitPrompt.isNotBlank()) {
+                "\n偏好：${customHabitPrompt.trim().take(80)}"
+            } else {
+                ""
+            }
+
+            val shopCat = expenseNames.firstOrNull { it == "购物" } ?: expenseNames.first()
+            val funCat = expenseNames.firstOrNull { it == "娱乐" } ?: expenseNames.first()
+            val outTransferCat = expenseNames.firstOrNull { it == "转账" } ?: expenseNames.firstOrNull { it == "其他支出" } ?: expenseNames.first()
+            val inTransferCat = incomeNames.firstOrNull { it == "转账" } ?: incomeNames.firstOrNull { it == "其他收入" } ?: incomeNames.first()
+
+            // Static prefix (persisted as disk KV snapshot -> 0 extra cold-start prefill cost!)
+            // 1. First-person perspective: "你是手机主人，收款方是收你钱的商家，属于支出"
+            // 2. Concise 4-field output (类型|金额|分类|简短商户备注, note capped at 2-6 chars -> minimal token overhead)
+            val prefix = buildString {
+                append("<|im_start|>system\n")
+                append("你是手机主人的记账助手，以付款/收款当事人视角判断：微信支付凭证里的「收款方」是收你钱的商家，属于支出。\n")
+                append("只输出一行：类型|金额|分类|备注\n")
+                append("类型：支出、收入、非账单；备注只写2到6字商户名或对象（如瑞幸咖啡、张三转账）。\n")
+                append("支出分类：").append(expenseNames.joinToString("/")).append("\n")
+                append("收入分类：").append(incomeNames.joinToString("/")).append("\n")
+                append("提示：电影音乐会员=娱乐，水电燃气物业=居住，药房医院=医疗，书课专栏=学习，单车加油打车=交通，网购超市服装=购物。分类必须原样选上方名称。")
+                append(habitLine)
+                append("<|im_end|>\n")
+                append("<|im_start|>user\n[收入] 微信转账已收款 | ¥50.00 | 对方:李四<|im_end|>\n")
+                append("<|im_start|>assistant\n收入|50.00|").append(inTransferCat).append("|李四转账<|im_end|>\n")
+                append("<|im_start|>user\n[支出] 微信支付 | 拼多多 支付29.90元<|im_end|>\n")
+                append("<|im_start|>assistant\n支出|29.90|").append(shopCat).append("|拼多多<|im_end|>\n")
+                append("<|im_start|>user\n[支出] 微信支付 | 淘票票 购票45.00元<|im_end|>\n")
+                append("<|im_start|>assistant\n支出|45.00|").append(funCat).append("|淘票票<|im_end|>\n")
+                append("<|im_start|>user\n[支出] 微信转账转出 | ¥200.00 | 对方:张三<|im_end|>\n")
+                append("<|im_start|>assistant\n支出|200.00|").append(outTransferCat).append("|张三转账<|im_end|>\n")
+            }
+
+            // Dynamic per-bill suffix (~20-40 tokens only!)
+            val suffix = "<|im_start|>user\n$dirHint$cleanRaw<|im_end|>\n<|im_start|>assistant\n"
+
+            // Disk-persisted KV cache snapshot path keyed by (variant + prefix hash)
+            val kvDir = File(getModelsDir(context), "kvcache").apply { if (!exists()) mkdirs() }
+            val kvKey = "${variant.name}_${prefix.hashCode().toUInt().toString(16)}"
+            val kvCachePath = File(kvDir, "$kvKey.kvcache").absolutePath
+
+            val rawGen = LocalSlmNative.nativeInferWithPrefixCache(prefix, suffix, kvCachePath, 22)
+            resetIdleUnloadTimer()
+            val latencyMs = System.currentTimeMillis() - startMs
+            val firstLine = rawGen.lineSequence().map { it.trim() }.firstOrNull { it.isNotEmpty() }.orEmpty()
+
+            if (firstLine.isBlank()) {
+                return LocalSlmResult(
+                    ok = false,
+                    latencyMs = latencyMs,
+                    rawOutput = rawGen,
+                    error = "本地模型未返回结果"
+                )
+            }
+
+            val parsed = parseCompactPipeOutput(firstLine, expenseNames, incomeNames, latencyMs)
+            return applyDirectionGuardrail(parsed, definiteDir, rawText, expenseNames, incomeNames)
         } finally {
             runCatching { android.os.Process.setThreadPriority(prevPriority) }
         }
-        resetIdleUnloadTimer()
-        val latencyMs = System.currentTimeMillis() - startMs
-        val firstLine = rawGen.lineSequence().map { it.trim() }.firstOrNull { it.isNotEmpty() }.orEmpty()
-
-        if (firstLine.isBlank()) {
-            return LocalSlmResult(
-                ok = false,
-                latencyMs = latencyMs,
-                rawOutput = rawGen,
-                error = "本地模型未返回结果"
-            )
-        }
-
-        val parsed = parseCompactPipeOutput(firstLine, expenseNames, incomeNames, latencyMs)
-        return applyDirectionGuardrail(parsed, definiteDir, rawText, expenseNames, incomeNames)
     }
 
     /**

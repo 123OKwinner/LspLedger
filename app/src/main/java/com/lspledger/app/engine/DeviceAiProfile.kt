@@ -62,21 +62,22 @@ object DeviceAiProfile {
             totalCores.coerceIn(2, 4)
         }
 
-        // All-big-core flagships (e.g. Snapdragon 8 Elite / Gen 5: 8 big cores) benefit from 6 decode / 8 prefill threads.
-        // Hybrid big.LITTLE chips (e.g. 8 Gen 2: 5 big + 3 small) stay strictly on big cores (4 decode / 5 prefill).
+        // Anti-stutter thread allocation: always reserve 2 cores on 8-big-core flagships (e.g. SM8850)
+        // for foreground 120Hz UI / WeChat / Alipay so background AI never steals Prime cores.
+        // Hybrid big.LITTLE chips (e.g. 8 Gen 2: 5 big + 3 small) cap at 4 threads, leaving 1 big + 3 little free.
         val slmDecodeThreads = when {
-            bigCores >= 8 -> 6
+            bigCores >= 8 -> 4
             bigCores >= 5 -> 4
             else -> bigCores.coerceIn(2, 4)
         }
         val slmPrefillThreads = when {
-            bigCores >= 8 -> 8
-            bigCores >= 5 -> 5
+            bigCores >= 8 -> 6
+            bigCores >= 5 -> 4
             else -> bigCores.coerceIn(2, 4)
         }
         val bgeThreads = when {
-            bigCores >= 8 -> 6
-            bigCores >= 5 -> 5
+            bigCores >= 8 -> 4
+            bigCores >= 5 -> 4
             else -> bigCores.coerceIn(2, 4)
         }
 
