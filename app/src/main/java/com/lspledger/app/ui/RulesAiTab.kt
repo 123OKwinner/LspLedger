@@ -2,6 +2,8 @@ package com.lspledger.app.ui
 
 import android.provider.Settings
 import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -33,7 +35,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.lspledger.app.data.AiConfig
+import com.lspledger.app.data.AppLogStore
 import com.lspledger.app.data.CategoryEntity
+import com.lspledger.app.data.LedgerRepository
 import com.lspledger.app.data.LocalAiBackend
 import com.lspledger.app.data.RawEventItem
 import com.lspledger.app.data.formatCents
@@ -43,6 +47,11 @@ import com.lspledger.app.overlay.FloatingConfirmService
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import org.json.JSONArray
+import org.json.JSONObject
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 import top.yukonga.miuix.kmp.basic.BasicComponent
 import top.yukonga.miuix.kmp.basic.Button
 import top.yukonga.miuix.kmp.basic.Card
@@ -76,9 +85,53 @@ fun RulesAiSection(
     var habitInput by remember(aiConfig.customHabitPrompt) { mutableStateOf(aiConfig.customHabitPrompt) }
     var showAllEvents by remember { mutableStateOf(false) }
     var slmRunningEventId by remember { mutableStateOf<Long?>(null) }
+    var exportingEvents by remember { mutableStateOf(false) }
 
     fun showTip(msg: String) {
         Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+    }
+
+    val exportEventsLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("application/json")
+    ) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        exportingEvents = true
+        scope.launch {
+            val result = withContext(Dispatchers.IO) {
+                runCatching {
+                    val events = LedgerRepository(context).queryAllRawEventsSync(limit = 500)
+                    val sdf = SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.getDefault())
+                    val arr = JSONArray()
+                    events.forEach { ev ->
+                        val item = JSONObject().apply {
+                            put("id", ev.id)
+                            put("time", sdf.format(Date(ev.createdAt)))
+                            put("source", ev.source)
+                            put("status", ev.status)
+                            if (ev.amountCents != null) put("amountYuan", formatCents(ev.amountCents))
+                            put("matchedCategory", ev.matchedCategory)
+                            put("rawText", AppLogStore.sanitize(ev.rawText, redactAmounts = false))
+                        }
+                        arr.put(item)
+                    }
+                    val root = JSONObject().apply {
+                        put("exportedAt", sdf.format(Date()))
+                        put("count", events.size)
+                        put("events", arr)
+                    }
+                    context.contentResolver.openOutputStream(uri)?.use { out ->
+                        out.write(root.toString(2).toByteArray(Charsets.UTF_8))
+                    } ?: throw IllegalStateException("无法写入目标文件")
+                    events.size
+                }
+            }
+            exportingEvents = false
+            result.onSuccess { count ->
+                showTip("已导出 $count 条支付事件（已自动隐藏个人 ID 与手机号）")
+            }.onFailure { err ->
+                showTip("导出失败：${err.message}")
+            }
+        }
     }
 
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -128,7 +181,33 @@ fun RulesAiSection(
         }
 
         // 3. Recent Captured Payment Events
-        SmallTitle(text = "第三步 · 最近捕获的支付事件 (${rawEvents.size})")
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            SmallTitle(text = "第三步 · 最近捕获的支付事件 (${rawEvents.size})")
+            if (rawEvents.isNotEmpty()) {
+                Box(
+                    modifier = Modifier
+                        .padding(end = 12.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(MiuixTheme.colorScheme.primary.copy(alpha = 0.12f))
+                        .clickable(enabled = !exportingEvents) {
+                            val ts = SimpleDateFormat("yyyyMMdd_HHmm", Locale.getDefault()).format(Date())
+                            exportEventsLauncher.launch("LspLedger_events_$ts.json")
+                        }
+                        .padding(horizontal = 12.dp, vertical = 6.dp)
+                ) {
+                    Text(
+                        text = if (exportingEvents) "导出中..." else "一键导出 (.json)",
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MiuixTheme.colorScheme.primary
+                    )
+                }
+            }
+        }
         if (rawEvents.isEmpty()) {
             Card(modifier = Modifier.fillMaxWidth()) {
                 BasicComponent(

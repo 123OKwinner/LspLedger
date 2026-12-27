@@ -226,6 +226,36 @@ class LedgerRepository(context: Context) {
 
     fun queryCategoriesSync(): List<CategoryEntity> = queryCategories()
 
+    fun queryAllRawEventsSync(limit: Int = 500): List<RawEventItem> {
+        val db = dbHelper.readableDatabase
+        val list = mutableListOf<RawEventItem>()
+        db.rawQuery(
+            """
+            SELECT id, source, raw_text, amount_cents, matched_category, confidence, status, created_at
+            FROM raw_events
+            ORDER BY created_at DESC, id DESC
+            LIMIT ?
+            """.trimIndent(),
+            arrayOf(limit.toString())
+        ).use { cursor ->
+            while (cursor.moveToNext()) {
+                list.add(
+                    RawEventItem(
+                        id = cursor.getLong(0),
+                        source = cursor.getString(1) ?: "",
+                        rawText = cursor.getString(2) ?: "",
+                        amountCents = if (cursor.isNull(3)) null else cursor.getLong(3),
+                        matchedCategory = cursor.getString(4) ?: "",
+                        confidence = cursor.getFloat(5),
+                        status = cursor.getString(6) ?: "",
+                        createdAt = cursor.getLong(7)
+                    )
+                )
+            }
+        }
+        return list
+    }
+
     suspend fun addTransaction(
         type: RecordType,
         amountCents: Long,
