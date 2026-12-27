@@ -414,46 +414,58 @@ object LocalSlmEngine {
     /**
      * Deterministic direction detector for unambiguous WeChat/Alipay payment cues.
      * Prevents small Q4_0 models from flipping 支出/收入 on clear transfers, red packets, or payments.
+     *
+     * Note: WeChat outgoing transfer XML (`isSend=1`, `微信转账转出`) embeds the recipient's fallback
+     * `<des>收到转账￥X.XX元。如需收钱，请点此升级至最新版本</des>` — so explicit outgoing markers MUST
+     * take precedence and that generic upgrade placeholder must never trigger INCOME.
      */
     internal fun detectDefiniteDirection(rawText: String): RecordType? {
         val text = rawText.trim()
         val lower = text.lowercase()
 
-        // High-confidence EXPENSE signals
-        val isExplicitOutgoing =
-            text.contains("微信转账转出") ||
-                text.contains("你发起了一笔转账") ||
-                text.contains("你向") ||
-                text.contains("发出的红包") ||
-                text.contains("发出红包") ||
-                text.contains("付款成功") ||
-                text.contains("支付成功") ||
-                text.contains("微信支付凭证") ||
-                text.contains("扣款成功") ||
-                text.contains("消费成功") ||
-                text.contains("你有一笔支出") ||
-                text.contains("付款给") ||
-                text.contains("已付款") ||
-                text.contains("免密支付") ||
-                text.contains("扫二维码付款") ||
-                (lower.contains("issend=1") && (text.contains("转账") || text.contains("红包")))
+        // Strip WeChat's generic transfer bubble placeholder that appears in BOTH sent & received transfers
+        val sanitized = text.replace(Regex("收到转账[^。\\n]*如需收钱[^\\n<]*"), "")
 
-        // High-confidence INCOME signals
+        // 1. Absolute outgoing precedence: WCDB isSend=1 or explicit outgoing transfer/red-packet header
+        if (sanitized.contains("微信转账转出") ||
+            (lower.contains("issend=1") && (sanitized.contains("转账") || sanitized.contains("红包")))
+        ) {
+            return RecordType.EXPENSE
+        }
+
+        // 2. High-confidence EXPENSE signals
+        val isExplicitOutgoing =
+            sanitized.contains("你发起了一笔转账") ||
+                sanitized.contains("你向") ||
+                sanitized.contains("发出的红包") ||
+                sanitized.contains("发出红包") ||
+                sanitized.contains("付款成功") ||
+                sanitized.contains("支付成功") ||
+                sanitized.contains("微信支付凭证") ||
+                sanitized.contains("扣款成功") ||
+                sanitized.contains("消费成功") ||
+                sanitized.contains("你有一笔支出") ||
+                sanitized.contains("付款给") ||
+                sanitized.contains("已付款") ||
+                sanitized.contains("免密支付") ||
+                sanitized.contains("扫二维码付款")
+
+        // 3. High-confidence INCOME signals
         val isExplicitIncoming =
-            text.contains("微信转账已收款") ||
-                text.contains("你已收款") ||
-                text.contains("已存入零钱") ||
-                text.contains("收款到账") ||
-                text.contains("收到一笔转账") ||
-                text.contains("收到转账") ||
-                text.contains("收到红包") ||
-                text.contains("收到了你的红包") == false && text.contains("领取了红包") && lower.contains("issend=0") ||
-                text.contains("二维码收款") ||
-                text.contains("扫码收款") ||
-                text.contains("退款成功") ||
-                text.contains("退款到账") ||
-                text.contains("已退回") ||
-                text.contains("收入") && text.contains("到账")
+            sanitized.contains("微信转账已收款") ||
+                sanitized.contains("你已收款") ||
+                sanitized.contains("已存入零钱") ||
+                sanitized.contains("收款到账") ||
+                sanitized.contains("收到一笔转账") ||
+                sanitized.contains("收到转账") ||
+                sanitized.contains("收到红包") ||
+                (!sanitized.contains("收到了你的红包") && sanitized.contains("领取了红包") && lower.contains("issend=0")) ||
+                sanitized.contains("二维码收款") ||
+                sanitized.contains("扫码收款") ||
+                sanitized.contains("退款成功") ||
+                sanitized.contains("退款到账") ||
+                sanitized.contains("已退回") ||
+                (sanitized.contains("收入") && sanitized.contains("到账"))
 
         return when {
             isExplicitOutgoing && !isExplicitIncoming -> RecordType.EXPENSE
@@ -596,6 +608,7 @@ object LocalSlmEngine {
      */
     internal fun preprocessRawForSlm(rawText: String): String {
         val trimmed = rawText.trim()
+            .replace(Regex("收到转账[^。\\n<]*如需收钱[^\\n<]*"), "")
         val xmlStart = trimmed.indexOf("<msg")
         if (xmlStart >= 0) {
             val headerLines = trimmed.substring(0, xmlStart)
