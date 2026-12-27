@@ -116,7 +116,7 @@ fun AddRecordOverlay(
             contentAlignment = Alignment.BottomCenter
         ) {
             OpaqueBottomSheetSurface(
-                shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
+                shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
                 modifier = Modifier
                     .fillMaxWidth()
                     .animateEnterExit(
@@ -221,12 +221,12 @@ fun AddRecordOverlay(
                             )
                             Row(
                                 modifier = Modifier
-                                    .clip(RoundedCornerShape(10.dp))
+                                    .clip(RoundedCornerShape(12.dp))
                                     .background(chipBg)
                                     .border(
                                         width = 1.5.dp,
                                         color = chipBorder,
-                                        shape = RoundedCornerShape(10.dp)
+                                        shape = RoundedCornerShape(12.dp)
                                     )
                                     .clickable { selectedCategoryId = cat.id }
                                     .padding(horizontal = 12.dp, vertical = 8.dp),
@@ -271,7 +271,7 @@ fun AddRecordOverlay(
                         quickTags.forEach { tag ->
                             Box(
                                 modifier = Modifier
-                                    .clip(RoundedCornerShape(8.dp))
+                                    .clip(RoundedCornerShape(12.dp))
                                     .background(MiuixTheme.colorScheme.surfaceVariant)
                                     .clickable {
                                         val existing = tagsText.split(",").map { it.trim() }.filter { it.isNotEmpty() }

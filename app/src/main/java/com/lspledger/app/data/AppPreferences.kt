@@ -27,6 +27,16 @@ data class AiConfig(
         get() = baseUrl.isNotBlank() && model.isNotBlank() && apiKey.isNotBlank()
 }
 
+enum class LocalAiBackend(val code: Int, val label: String) {
+    PLAN_B_SEMANTIC(0, "方案 B · 轻量语义"),
+    PLAN_C_SLM(1, "方案 C · Qwen 0.5B");
+
+    companion object {
+        fun fromCode(code: Int): LocalAiBackend =
+            entries.firstOrNull { it.code == code } ?: PLAN_B_SEMANTIC
+    }
+}
+
 enum class WebDavSyncInterval(val code: Int, val label: String) {
     MANUAL(0, "仅手动"),
     ON_CHANGE(1, "记账即同步"),
@@ -63,6 +73,11 @@ class AppPreferences(context: Context) {
 
     private val _slmPriorityFirst = MutableStateFlow(prefs.getBoolean(KEY_SLM_PRIORITY_FIRST, false))
     val slmPriorityFirst: StateFlow<Boolean> = _slmPriorityFirst.asStateFlow()
+
+    private val _localAiBackend = MutableStateFlow(
+        LocalAiBackend.fromCode(prefs.getInt(KEY_LOCAL_AI_BACKEND, LocalAiBackend.PLAN_C_SLM.code))
+    )
+    val localAiBackend: StateFlow<LocalAiBackend> = _localAiBackend.asStateFlow()
 
     private val _aiConfig = MutableStateFlow(loadAiConfig())
     val aiConfig: StateFlow<AiConfig> = _aiConfig.asStateFlow()
@@ -105,6 +120,14 @@ class AppPreferences(context: Context) {
     }
 
     fun isSlmPriorityFirst(): Boolean = prefs.getBoolean(KEY_SLM_PRIORITY_FIRST, false)
+
+    fun setLocalAiBackend(backend: LocalAiBackend) {
+        prefs.edit().putInt(KEY_LOCAL_AI_BACKEND, backend.code).apply()
+        _localAiBackend.value = backend
+    }
+
+    fun getLocalAiBackend(): LocalAiBackend =
+        LocalAiBackend.fromCode(prefs.getInt(KEY_LOCAL_AI_BACKEND, LocalAiBackend.PLAN_C_SLM.code))
 
     fun saveAiConfig(baseUrl: String, model: String, apiKey: String, customHabitPrompt: String = "") {
         val cleanedUrl = baseUrl.trim().trimEnd('/')
@@ -168,6 +191,7 @@ class AppPreferences(context: Context) {
         private const val KEY_OVERLAY_OPAQUE = "overlay_opaque"
         private const val KEY_LOCAL_SLM_ENABLED = "local_slm_enabled"
         private const val KEY_SLM_PRIORITY_FIRST = "slm_priority_first"
+        private const val KEY_LOCAL_AI_BACKEND = "local_ai_backend"
         private const val KEY_AI_BASE_URL = "ai_base_url"
         private const val KEY_AI_MODEL = "ai_model"
         private const val KEY_AI_API_KEY = "ai_api_key"

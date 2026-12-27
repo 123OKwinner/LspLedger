@@ -328,11 +328,42 @@ object LocalSlmEngine {
     }
 
     /**
+     * Unified entry point that dispatches to whichever local AI model the user selected:
+     * - Plan B: Lightweight on-device semantic classifier (<5ms, zero RAM overhead, learns from user history)
+     * - Plan C: Qwen2.5-0.5B-Instruct GGUF via llama.cpp (KleidiAI + i8mm accelerated)
+     */
+    fun parseBillWithSelectedBackend(
+        context: Context,
+        source: String,
+        rawText: String,
+        categories: List<CategoryEntity>,
+        customHabitPrompt: String = ""
+    ): LocalSlmResult {
+        val backend = com.lspledger.app.data.AppPreferences(context).getLocalAiBackend()
+        return when (backend) {
+            com.lspledger.app.data.LocalAiBackend.PLAN_B_SEMANTIC -> {
+                LocalSemanticClassifier.parseBillSync(context, source, rawText, categories)
+            }
+            com.lspledger.app.data.LocalAiBackend.PLAN_C_SLM -> {
+                parseBillSync(context, source, rawText, categories, customHabitPrompt)
+            }
+        }
+    }
+
+    fun isSelectedBackendReady(context: Context): Boolean {
+        val backend = com.lspledger.app.data.AppPreferences(context).getLocalAiBackend()
+        return when (backend) {
+            com.lspledger.app.data.LocalAiBackend.PLAN_B_SEMANTIC -> true
+            com.lspledger.app.data.LocalAiBackend.PLAN_C_SLM -> isModelAvailable(context)
+        }
+    }
+
+    /**
      * Strip bulky WeChat/Alipay XML/JSON boilerplate before feeding text to the 0.5B SLM.
      * Keeps the concise human-readable summary lines and key XML text fields (<title>, <des>, <feedesc>, <pay_memo>),
      * cutting prompt tokens by ~80% (much faster & far more accurate).
      */
-    private fun preprocessRawForSlm(rawText: String): String {
+    internal fun preprocessRawForSlm(rawText: String): String {
         val trimmed = rawText.trim()
         val xmlStart = trimmed.indexOf("<msg")
         if (xmlStart >= 0) {

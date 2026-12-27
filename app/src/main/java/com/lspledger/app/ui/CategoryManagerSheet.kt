@@ -110,7 +110,7 @@ fun CategoryManagerOverlay(
             contentAlignment = Alignment.BottomCenter
         ) {
             OpaqueBottomSheetSurface(
-                shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
+                shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
                 modifier = Modifier
                     .fillMaxWidth()
                     .animateEnterExit(

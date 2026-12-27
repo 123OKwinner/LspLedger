@@ -45,6 +45,7 @@ import com.lspledger.app.data.AiConfig
 import com.lspledger.app.data.CategoryEntity
 import com.lspledger.app.data.CorrectionLogItem
 import com.lspledger.app.data.CustomRuleEntity
+import com.lspledger.app.data.LocalAiBackend
 import com.lspledger.app.data.RawEventItem
 import com.lspledger.app.data.RecordType
 import com.lspledger.app.data.formatCents
@@ -71,12 +72,14 @@ fun RulesAiSection(
     aiConfig: AiConfig,
     localSlmEnabled: Boolean,
     slmPriorityFirst: Boolean,
+    localAiBackend: LocalAiBackend,
     categories: List<CategoryEntity>,
     customRules: List<CustomRuleEntity>,
     rawEvents: List<RawEventItem>,
     correctionLogs: List<CorrectionLogItem>,
     onToggleLocalSlm: (Boolean) -> Unit,
     onToggleSlmPriority: (Boolean) -> Unit,
+    onChangeLocalAiBackend: (LocalAiBackend) -> Unit,
     onSaveAiConfig: (baseUrl: String, model: String, apiKey: String, habitPrompt: String) -> Unit,
     onAddRule: (CustomRuleEntity) -> Unit,
     onToggleRule: (Long, Boolean) -> Unit,
@@ -140,12 +143,14 @@ fun RulesAiSection(
     }
 
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        // 0. On-Device Small Language Model (Qwen2.5-0.5B via llama.cpp)
+        // 0. On-Device Local AI Models (Plan B Semantic / Plan C Qwen2.5-0.5B)
         LocalSlmCard(
             localSlmEnabled = localSlmEnabled,
             slmPriorityFirst = slmPriorityFirst,
+            localAiBackend = localAiBackend,
             onToggleLocalSlm = onToggleLocalSlm,
-            onToggleSlmPriority = onToggleSlmPriority
+            onToggleSlmPriority = onToggleSlmPriority,
+            onChangeLocalAiBackend = onChangeLocalAiBackend
         )
 
         // 1. AI Config Card
@@ -724,15 +729,15 @@ fun RulesAiSection(
                                 Button(
                                     onClick = {
                                         if (slmRunningEventId != null) return@Button
-                                        if (!LocalSlmEngine.isModelAvailable(context)) {
-                                            showTip("请先在上方「本地离线小模型」下载或导入模型")
+                                        if (!LocalSlmEngine.isSelectedBackendReady(context)) {
+                                            showTip("方案 C 请先下载模型，或先切换至方案 B")
                                             return@Button
                                         }
                                         slmRunningEventId = ev.id
-                                        showTip("正在用本地 AI 识别...")
+                                        showTip("正在用${localAiBackend.label}识别...")
                                         scope.launch {
                                             val slm = withContext(Dispatchers.IO) {
-                                                LocalSlmEngine.parseBillSync(
+                                                LocalSlmEngine.parseBillWithSelectedBackend(
                                                     context = context,
                                                     source = ev.source,
                                                     rawText = ev.rawText,
@@ -744,7 +749,7 @@ fun RulesAiSection(
                                             if (slm.ok) {
                                                 val ruleAmt = ev.amountCents?.takeIf { it > 0L }
                                                     ?: ruleEngine.evaluateRawBill(ev.source, ev.rawText, customRules).amountCents?.takeIf { it > 0L }
-                                                val finalAmt = ruleAmt ?: slm.amountCents?.takeIf { it > 0L } ?: 0L
+                                                val finalAmt = slm.amountCents?.takeIf { it > 0L } ?: ruleAmt ?: 0L
                                                 val summaryText = if (slm.note.isNotBlank()) {
                                                     "${slm.note} · [本地AI ${slm.latencyMs}ms] ${ev.rawText}"
                                                 } else {

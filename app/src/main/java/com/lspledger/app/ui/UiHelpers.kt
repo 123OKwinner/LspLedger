@@ -97,7 +97,7 @@ fun MiuixSegmentedSwitch(
             .fillMaxWidth()
             .height(42.dp)
             .clip(RoundedCornerShape(14.dp))
-            .background(MiuixTheme.colorScheme.surfaceVariant)
+            .background(MiuixTheme.colorScheme.surfaceContainer)
             .padding(4.dp)
     ) {
         val segmentWidth = maxWidth / options.size
@@ -110,14 +110,14 @@ fun MiuixSegmentedSwitch(
             label = "seg_slide"
         )
 
-        // Single solid sliding pill — never flashes or dims both tabs during transition
+        // Single HyperOS blue-tinted sliding pill matching the bottom 4-tab navigation bar
         Box(
             modifier = Modifier
                 .offset(x = indicatorOffset)
                 .width(segmentWidth)
                 .fillMaxHeight()
                 .clip(RoundedCornerShape(10.dp))
-                .background(MiuixTheme.colorScheme.surfaceContainer)
+                .background(MiuixTheme.colorScheme.primary.copy(alpha = 0.14f))
         )
 
         Row(
@@ -129,7 +129,7 @@ fun MiuixSegmentedSwitch(
                 val selected = index == safeIndex
                 val textColor by animateColorAsState(
                     targetValue = if (selected) {
-                        MiuixTheme.colorScheme.onSurface
+                        MiuixTheme.colorScheme.primary
                     } else {
                         MiuixTheme.colorScheme.onSurfaceVariantSummary
                     },

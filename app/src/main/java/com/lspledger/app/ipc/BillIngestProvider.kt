@@ -83,14 +83,14 @@ class BillIngestProvider : ContentProvider() {
         //   * In "Local AI First" mode: always hand over completely to Local AI (amount + type + category + note)
         //   * In "Custom Rule First" mode: if custom rule missed OR regex failed to extract amount, hand over completely to Local AI
         val shouldUseLocalSlm = prefs.isLocalSlmEnabled() &&
-            LocalSlmEngine.isModelAvailable(ctx) &&
+            LocalSlmEngine.isSelectedBackendReady(ctx) &&
             (prefs.isSlmPriorityFirst() || !match.isCustomRule || amountCents == null || amountCents <= 0L)
 
         if (shouldUseLocalSlm) {
             val categories = repo.queryCategoriesSync()
             val habitPrompt = prefs.aiConfig.value.customHabitPrompt
             slmExecutor.execute {
-                val slm = LocalSlmEngine.parseBillSync(
+                val slm = LocalSlmEngine.parseBillWithSelectedBackend(
                     context = ctx,
                     source = source,
                     rawText = rawText,

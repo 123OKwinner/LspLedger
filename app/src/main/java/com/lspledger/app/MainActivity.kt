@@ -75,6 +75,7 @@ import com.lspledger.app.data.CustomRuleEntity
 import com.lspledger.app.data.DailyStat
 import com.lspledger.app.data.LedgerEventBus
 import com.lspledger.app.data.LedgerRepository
+import com.lspledger.app.data.LocalAiBackend
 import com.lspledger.app.data.RawEventItem
 import com.lspledger.app.data.RecordType
 import com.lspledger.app.data.TransactionItem
@@ -149,6 +150,7 @@ private fun LspLedgerRootScreen() {
     val overlayOpaque by appPrefs.overlayOpaque.collectAsState()
     val localSlmEnabled by appPrefs.localSlmEnabled.collectAsState()
     val slmPriorityFirst by appPrefs.slmPriorityFirst.collectAsState()
+    val localAiBackend by appPrefs.localAiBackend.collectAsState()
     val aiConfig by appPrefs.aiConfig.collectAsState()
     val webDavConfig by appPrefs.webDavConfig.collectAsState()
     val webDavSyncInterval by appPrefs.webDavSyncInterval.collectAsState()
@@ -305,12 +307,14 @@ private fun LspLedgerRootScreen() {
                         aiConfig = aiConfig,
                         localSlmEnabled = localSlmEnabled,
                         slmPriorityFirst = slmPriorityFirst,
+                        localAiBackend = localAiBackend,
                         categories = categories,
                         customRules = customRules,
                         rawEvents = rawEvents,
                         correctionLogs = correctionLogs,
                         onToggleLocalSlm = { appPrefs.setLocalSlmEnabled(it) },
                         onToggleSlmPriority = { appPrefs.setSlmPriorityFirst(it) },
+                        onChangeLocalAiBackend = { appPrefs.setLocalAiBackend(it) },
                         onSaveAiConfig = { url, model, key, habit ->
                             appPrefs.saveAiConfig(url, model, key, habit)
                         },
@@ -649,12 +653,14 @@ private fun RulesAiPage(
     aiConfig: AiConfig,
     localSlmEnabled: Boolean,
     slmPriorityFirst: Boolean,
+    localAiBackend: LocalAiBackend,
     categories: List<CategoryEntity>,
     customRules: List<CustomRuleEntity>,
     rawEvents: List<RawEventItem>,
     correctionLogs: List<CorrectionLogItem>,
     onToggleLocalSlm: (Boolean) -> Unit,
     onToggleSlmPriority: (Boolean) -> Unit,
+    onChangeLocalAiBackend: (LocalAiBackend) -> Unit,
     onSaveAiConfig: (String, String, String, String) -> Unit,
     onAddRule: (CustomRuleEntity) -> Unit,
     onToggleRule: (Long, Boolean) -> Unit,
@@ -689,12 +695,14 @@ private fun RulesAiPage(
                     aiConfig = aiConfig,
                     localSlmEnabled = localSlmEnabled,
                     slmPriorityFirst = slmPriorityFirst,
+                    localAiBackend = localAiBackend,
                     categories = categories,
                     customRules = customRules,
                     rawEvents = rawEvents,
                     correctionLogs = correctionLogs,
                     onToggleLocalSlm = onToggleLocalSlm,
                     onToggleSlmPriority = onToggleSlmPriority,
+                    onChangeLocalAiBackend = onChangeLocalAiBackend,
                     onSaveAiConfig = onSaveAiConfig,
                     onAddRule = onAddRule,
                     onToggleRule = onToggleRule,

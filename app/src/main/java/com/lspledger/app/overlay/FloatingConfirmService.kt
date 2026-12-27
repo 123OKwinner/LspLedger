@@ -123,7 +123,7 @@ class FloatingConfirmService : Service() {
         }
         val baseBottomPadding = dp(18)
 
-        val r = dp(28).toFloat()
+        val r = dp(24).toFloat()
         val sheet = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(20), dp(12), dp(20), baseBottomPadding + navBarBottomPx)
@@ -177,7 +177,7 @@ class FloatingConfirmService : Service() {
             setPadding(dp(14), dp(7), dp(14), dp(7))
         }
 
-        val hasLocalSlm = LocalSlmEngine.isModelAvailable(this)
+        val hasLocalSlm = LocalSlmEngine.isSelectedBackendReady(this)
         var isAiRunning = false
         val localAiBtn = TextView(this).apply {
             text = "AI 识别"
@@ -232,7 +232,7 @@ class FloatingConfirmService : Service() {
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
             background = GradientDrawable().apply {
                 setColor(inputBgColor)
-                cornerRadius = dp(14).toFloat()
+                cornerRadius = dp(12).toFloat()
             }
         }
 
@@ -322,7 +322,7 @@ class FloatingConfirmService : Service() {
                         }
                         background = GradientDrawable().apply {
                             setColor(if (isSelected) Color.parseColor("#3D7EFF") else chipUnselectedBg)
-                            cornerRadius = dp(14).toFloat()
+                            cornerRadius = dp(12).toFloat()
                             if (!isSelected) setStroke(dp(1), glassBorderColor)
                         }
                         setOnClickListener {
@@ -373,7 +373,7 @@ class FloatingConfirmService : Service() {
             localAiBtn.alpha = 0.65f
             val habitPrompt = AppPreferences(this).aiConfig.value.customHabitPrompt
             slmExecutor.execute {
-                val slm = LocalSlmEngine.parseBillSync(
+                val slm = LocalSlmEngine.parseBillWithSelectedBackend(
                     context = this@FloatingConfirmService,
                     source = source,
                     rawText = rawText,
@@ -431,7 +431,7 @@ class FloatingConfirmService : Service() {
             setTextColor(primaryTextColor)
             background = GradientDrawable().apply {
                 setColor(chipUnselectedBg)
-                cornerRadius = dp(15).toFloat()
+                cornerRadius = dp(12).toFloat()
                 setStroke(dp(1), glassBorderColor)
             }
             layoutParams = LinearLayout.LayoutParams(0, dp(50), 1f).apply {
@@ -450,7 +450,7 @@ class FloatingConfirmService : Service() {
             paint.isFakeBoldText = true
             background = GradientDrawable().apply {
                 setColor(Color.parseColor("#3D7EFF"))
-                cornerRadius = dp(15).toFloat()
+                cornerRadius = dp(12).toFloat()
             }
             layoutParams = LinearLayout.LayoutParams(0, dp(50), 1.4f)
             setOnClickListener {
