@@ -167,11 +167,7 @@ fun RulesAiSection(
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Text(
-                                    text = buildString {
-                                        append(formatEventSource(ev.source))
-                                        ev.amountCents?.takeIf { it > 0L }?.let { append(" · ¥${formatCents(it)}") }
-                                        if (ev.matchedCategory.isNotBlank()) append(" · ${ev.matchedCategory}")
-                                    },
+                                    text = formatEventSource(ev.source),
                                     fontSize = 13.sp,
                                     fontWeight = FontWeight.SemiBold,
                                     color = MiuixTheme.colorScheme.primary
