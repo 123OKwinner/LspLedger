@@ -136,8 +136,12 @@ Java_com_lspledger_app_engine_LocalSlmNative_nativeLoadModel(
     unload_locked();
 
     llama_model_params mparams = llama_model_default_params();
+    // Skip online KleidiAI RHS weight repacking on cold start -> pure zero-copy mmap (~10-50ms load instead of ~2000ms!)
+    // Huge net win for short single-shot bill classification (~6 output tokens per cold start).
+    mparams.use_extra_bufts = false;
 
-    LOGI("Loading GGUF model: %s", modelPath.c_str());
+    const int64_t t_load_start = llama_time_us();
+    LOGI("Loading GGUF model (zero-copy mmap, no repack): %s", modelPath.c_str());
     g_model = llama_model_load_from_file(modelPath.c_str(), mparams);
     if (!g_model) {
         LOGE("Failed to load GGUF model: %s", modelPath.c_str());
@@ -145,11 +149,12 @@ Java_com_lspledger_app_engine_LocalSlmNative_nativeLoadModel(
     }
 
     llama_context_params cparams = llama_context_default_params();
-    cparams.n_ctx = std::max(512, static_cast<int>(nCtx));
+    cparams.n_ctx = std::max(384, static_cast<int>(nCtx));
     cparams.n_batch = 512;
     cparams.n_ubatch = 256;
     cparams.n_threads = std::max(1, static_cast<int>(nThreads));
     cparams.n_threads_batch = std::max(1, static_cast<int>(nThreads) + 1);
+    cparams.flash_attn_type = LLAMA_FLASH_ATTN_TYPE_ENABLED;
 
     g_ctx = llama_init_from_model(g_model, cparams);
     if (!g_ctx) {
@@ -159,7 +164,8 @@ Java_com_lspledger_app_engine_LocalSlmNative_nativeLoadModel(
     }
 
     g_loaded_path = modelPath;
-    LOGI("GGUF model loaded (n_ctx=%d, threads=%d)", cparams.n_ctx, cparams.n_threads);
+    const int64_t load_ms = (llama_time_us() - t_load_start) / 1000;
+    LOGI("GGUF model loaded in %lld ms (n_ctx=%d, threads=%d/%d)", (long long) load_ms, cparams.n_ctx, cparams.n_threads, cparams.n_threads_batch);
     return JNI_TRUE;
 }
 

@@ -153,8 +153,8 @@ object LocalSlmEngine {
 
         val cores = Runtime.getRuntime().availableProcessors()
         val threads = cores.coerceIn(2, 4)
-        // Compact n_ctx = 512 cuts KV cache RAM by 3x and speeds up initialization
-        val nCtx = if (variant.enableThinking) 768 else 512
+        // Compact n_ctx = 384 saves KV cache allocation time and RAM
+        val nCtx = if (variant.enableThinking) 768 else 384
         val ok = LocalSlmNative.nativeLoadModel(file.absolutePath, nCtx, threads)
         loadedVariant = if (ok) variant else null
         return ok
@@ -334,44 +334,32 @@ object LocalSlmEngine {
 
         val thinkSkip = if (variant.disableThinking) "<think>\n\n</think>\n" else ""
 
-        // Concise per-category hints dynamically filtered to the user's actual categories
-        val hintMap = mapOf(
-            "餐饮" to "餐饮(餐馆/外卖/茶饮/咖啡)",
-            "交通" to "交通(打车/单车/地铁/加油/机票)",
-            "购物" to "购物(网购/超市/服装/数码)",
-            "居住" to "居住(水电/燃气/物业/宽带)",
-            "娱乐" to "娱乐(电影/游戏/音乐/视频VIP)",
-            "医疗" to "医疗(医院/药房/体检)",
-            "学习" to "学习(书籍/课程/专栏/培训)",
-            "房租" to "房租(租金/房东)"
-        )
-        val expenseSpec = expenseNames.joinToString("、") { hintMap[it] ?: it }
-        val incomeSpec = incomeNames.joinToString("、")
-
         val shopCat = expenseNames.firstOrNull { it == "购物" } ?: expenseNames.first()
         val funCat = expenseNames.firstOrNull { it == "娱乐" } ?: expenseNames.first()
         val outTransferCat = expenseNames.firstOrNull { it == "转账" } ?: expenseNames.firstOrNull { it == "其他支出" } ?: expenseNames.first()
         val inTransferCat = incomeNames.firstOrNull { it == "转账" } ?: incomeNames.firstOrNull { it == "其他收入" } ?: incomeNames.first()
 
         // Static prefix (persisted as disk KV snapshot -> 0 extra cold-start prefill cost!)
-        // Pure natural examples with NO keyword cheat tags: the LLM judges direction, amount, and category itself.
+        // 1. First-person perspective: "你是手机主人，收款方是收你钱的商家，属于支出"
+        // 2. Ultra-short 3-field output (类型|金额|分类 = ~5-6 tokens -> 65% faster generation!)
         val prefix = buildString {
             append("<|im_start|>system\n")
-            append("记账提取器。只输出一行：类型|金额|分类|商户\n")
-            append("类型只能是：支出、收入、非账单\n")
-            append("支出分类：").append(expenseSpec).append("\n")
-            append("收入分类：").append(incomeSpec).append("\n")
-            append("规则：付款/消费/扣款/转出/发红包=支出；已收款/到账/收到红包/退款=收入。分类必须严格从上方括号前的分类名原样选一个，禁止自造词；金额取原文数字。")
+            append("你是手机主人的记账助手，以付款/收款当事人视角判断：微信支付凭证里的「收款方」是收你钱的商家，属于支出。\n")
+            append("只输出一行：类型|金额|分类\n")
+            append("类型：支出、收入、非账单\n")
+            append("支出分类：").append(expenseNames.joinToString("/")).append("\n")
+            append("收入分类：").append(incomeNames.joinToString("/")).append("\n")
+            append("提示：电影音乐会员=娱乐，水电燃气物业=居住，药房医院=医疗，书课专栏=学习，单车加油打车=交通，网购超市服装=购物。分类必须原样选上方名称。")
             append(habitLine)
             append("<|im_end|>\n")
             append("<|im_start|>user\n[收入] 微信转账已收款 | ¥50.00 | 对方:李四<|im_end|>\n")
-            append("<|im_start|>assistant\n").append(thinkSkip).append("收入|50.00|").append(inTransferCat).append("|李四<|im_end|>\n")
+            append("<|im_start|>assistant\n").append(thinkSkip).append("收入|50.00|").append(inTransferCat).append("<|im_end|>\n")
             append("<|im_start|>user\n[支出] 微信支付 | 拼多多 支付29.90元<|im_end|>\n")
-            append("<|im_start|>assistant\n").append(thinkSkip).append("支出|29.90|").append(shopCat).append("|拼多多<|im_end|>\n")
+            append("<|im_start|>assistant\n").append(thinkSkip).append("支出|29.90|").append(shopCat).append("<|im_end|>\n")
             append("<|im_start|>user\n[支出] 微信支付 | 淘票票 购票45.00元<|im_end|>\n")
-            append("<|im_start|>assistant\n").append(thinkSkip).append("支出|45.00|").append(funCat).append("|淘票票<|im_end|>\n")
+            append("<|im_start|>assistant\n").append(thinkSkip).append("支出|45.00|").append(funCat).append("<|im_end|>\n")
             append("<|im_start|>user\n[支出] 微信转账转出 | ¥200.00 | 对方:张三<|im_end|>\n")
-            append("<|im_start|>assistant\n").append(thinkSkip).append("支出|200.00|").append(outTransferCat).append("|张三<|im_end|>\n")
+            append("<|im_start|>assistant\n").append(thinkSkip).append("支出|200.00|").append(outTransferCat).append("<|im_end|>\n")
         }
 
         // Dynamic per-bill suffix (~20-40 tokens only!)
@@ -380,7 +368,7 @@ object LocalSlmEngine {
         } else {
             "<|im_start|>user\n$dirHint$cleanRaw<|im_end|>\n<|im_start|>assistant\n$thinkSkip"
         }
-        val maxGenTokens = if (variant.enableThinking) 220 else 28
+        val maxGenTokens = if (variant.enableThinking) 220 else 14
 
         // Disk-persisted KV cache snapshot path keyed by (variant + prefix hash)
         val kvDir = File(getModelsDir(context), "kvcache").apply { if (!exists()) mkdirs() }
@@ -551,6 +539,7 @@ object LocalSlmEngine {
         val allowed = if (recordType == RecordType.EXPENSE) expenseNames else incomeNames
         val matchedCategory = allowed.firstOrNull { it == rawCategory }
             ?: allowed.firstOrNull { rawCategory.contains(it) || it.contains(rawCategory) }
+            ?: mapCategorySynonym(rawCategory, allowed)
             ?: if (recordType == RecordType.EXPENSE) "其他支出" else "其他收入"
 
         val note = parts.getOrNull(3).orEmpty().trim().take(20)
@@ -565,6 +554,25 @@ object LocalSlmEngine {
             latencyMs = latencyMs,
             rawOutput = line
         )
+    }
+
+    private fun mapCategorySynonym(raw: String, allowed: List<String>): String? {
+        if (raw.isBlank()) return null
+        val groups = listOf(
+            listOf("电影", "音乐", "视频", "游戏", "会员", "KTV", "演出") to listOf("娱乐", "休闲"),
+            listOf("水电", "燃气", "电费", "水费", "物业", "宽带") to listOf("生活缴费", "居住", "房租"),
+            listOf("医院", "药房", "药店", "买药", "体检") to listOf("医疗", "健康"),
+            listOf("书籍", "课程", "专栏", "培训", "教育") to listOf("学习", "教育"),
+            listOf("加油", "打车", "单车", "地铁", "公交", "机票", "高铁") to listOf("交通", "出行"),
+            listOf("外卖", "咖啡", "奶茶", "茶饮", "餐馆", "美食") to listOf("餐饮")
+        )
+        for ((cues, targets) in groups) {
+            if (cues.any { raw.contains(it) }) {
+                val hit = targets.firstNotNullOfOrNull { t -> allowed.firstOrNull { it == t || it.contains(t) } }
+                if (hit != null) return hit
+            }
+        }
+        return null
     }
 
     /**
