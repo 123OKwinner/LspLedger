@@ -93,7 +93,8 @@ fun MiuixSegmentedSwitch(
     options: List<String>,
     selectedIndex: Int,
     onSelect: (Int) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    accentColor: Color = MiuixTheme.colorScheme.primary
 ) {
     if (options.isEmpty()) return
     val safeIndex = selectedIndex.coerceIn(0, options.lastIndex)
@@ -116,14 +117,14 @@ fun MiuixSegmentedSwitch(
             label = "seg_slide"
         )
 
-        // Single HyperOS blue-tinted sliding pill matching the bottom 4-tab navigation bar
+        // Single sliding pill tinted with accentColor (default HyperOS blue; green for key AI/sync selectors)
         Box(
             modifier = Modifier
                 .offset(x = indicatorOffset)
                 .width(segmentWidth)
                 .fillMaxHeight()
                 .clip(RoundedCornerShape(10.dp))
-                .background(MiuixTheme.colorScheme.primary.copy(alpha = 0.14f))
+                .background(accentColor.copy(alpha = 0.16f))
         )
 
         Row(
@@ -135,7 +136,7 @@ fun MiuixSegmentedSwitch(
                 val selected = index == safeIndex
                 val textColor by animateColorAsState(
                     targetValue = if (selected) {
-                        MiuixTheme.colorScheme.primary
+                        accentColor
                     } else {
                         MiuixTheme.colorScheme.onSurfaceVariantSummary
                     },

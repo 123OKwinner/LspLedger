@@ -40,13 +40,11 @@ enum class LocalAiBackend(val code: Int, val label: String) {
 
 enum class WebDavSyncInterval(val code: Int, val label: String) {
     MANUAL(0, "仅手动"),
-    ON_CHANGE(1, "记账即同步"),
-    DAILY(2, "每天"),
-    WEEKLY(3, "每周");
+    ON_CHANGE(1, "记账即同步");
 
     companion object {
         fun fromCode(code: Int): WebDavSyncInterval =
-            entries.firstOrNull { it.code == code } ?: MANUAL
+            if (code == 0) MANUAL else ON_CHANGE
     }
 }
 
@@ -191,6 +189,12 @@ class AppPreferences(context: Context) {
 
     fun isAutoRecordToastOnly(): Boolean = prefs.getBoolean(KEY_AUTO_RECORD_TOAST_ONLY, false)
 
+    fun isBootAutoStartEnabled(): Boolean = prefs.getBoolean(KEY_BOOT_AUTO_START, true)
+
+    fun setBootAutoStartEnabled(enabled: Boolean) {
+        prefs.edit().putBoolean(KEY_BOOT_AUTO_START, enabled).apply()
+    }
+
     companion object {
         private const val KEY_OVERLAY_OPAQUE = "overlay_opaque"
         private const val KEY_LOCAL_SLM_ENABLED = "local_slm_enabled"
@@ -208,5 +212,6 @@ class AppPreferences(context: Context) {
         private const val KEY_PENDING_WEBDAV_SYNC = "pending_webdav_sync"
         private const val KEY_ONBOARDING_DONE = "onboarding_done"
         private const val KEY_AUTO_RECORD_TOAST_ONLY = "auto_record_toast_only"
+        private const val KEY_BOOT_AUTO_START = "boot_auto_start_enabled"
     }
 }

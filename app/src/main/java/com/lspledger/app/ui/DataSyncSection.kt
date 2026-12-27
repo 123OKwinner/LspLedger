@@ -310,14 +310,13 @@ fun DataSyncSection(
                 MiuixSegmentedSwitch(
                     options = WebDavSyncInterval.entries.map { it.label },
                     selectedIndex = WebDavSyncInterval.entries.indexOf(webDavSyncInterval).coerceAtLeast(0),
+                    accentColor = LedgerColors.IncomeGreen,
                     onSelect = { idx ->
                         val chosen = WebDavSyncInterval.entries.getOrElse(idx) { WebDavSyncInterval.MANUAL }
                         onChangeSyncInterval(chosen)
                         statusMsg = when (chosen) {
                             WebDavSyncInterval.MANUAL -> "已切换为仅手动同步"
                             WebDavSyncInterval.ON_CHANGE -> "已开启：每次记账后自动同步"
-                            WebDavSyncInterval.DAILY -> "已开启：每 24 小时自动后台同步一次"
-                            WebDavSyncInterval.WEEKLY -> "已开启：每 7 天自动后台同步一次"
                         }
                     }
                 )

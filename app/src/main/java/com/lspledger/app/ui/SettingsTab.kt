@@ -38,6 +38,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.lspledger.app.XposedStatus
 import com.lspledger.app.data.AppLogStore
+import com.lspledger.app.data.AppPreferences
 import com.lspledger.app.data.CategoryEntity
 import com.lspledger.app.data.CustomRuleEntity
 import com.lspledger.app.data.LedgerRepository
@@ -109,6 +110,10 @@ fun SettingsPage(
             item(key = "setup_card") {
                 val ctxForRoot = LocalContext.current
                 val rootScope = rememberCoroutineScope()
+                val appPrefs = remember { AppPreferences(ctxForRoot) }
+                var rootGranted by remember { mutableStateOf(false) }
+                var bootAutoStart by remember { mutableStateOf(appPrefs.isBootAutoStartEnabled()) }
+
                 Card(modifier = Modifier.fillMaxWidth()) {
                     BasicComponent(
                         title = if (xposedStatus.active) "1. LSPosed 模块已激活" else "1. 请先激活 LSPosed 模块",
@@ -116,16 +121,22 @@ fun SettingsPage(
                             "${xposedStatus.frameworkName} ${xposedStatus.frameworkVersion} · 已作用域 ${xposedStatus.scopeCount} 个支付应用"
                         } else {
                             "打开 LSPosed 管理器启用本模块，勾选微信 / 支付宝 / 云闪付并重启"
+                        },
+                        endActions = {
+                            SetupStatusPill(granted = xposedStatus.active, okText = "已激活", pendingText = "未激活")
                         }
                     )
-                    SuperArrow(
+                    BasicComponent(
                         title = "2. 悬浮窗权限",
                         summary = if (canOverlay) "已授予（支付后可即时弹出记账窗）" else "未授予，点击前往开启",
-                        onClick = onOpenOverlaySettings
+                        onClick = onOpenOverlaySettings,
+                        endActions = {
+                            SetupStatusPill(granted = canOverlay, okText = "已授予", pendingText = "去开启")
+                        }
                     )
-                    SuperArrow(
-                        title = "3. 一键 Root 后台防杀与弹窗授权",
-                        summary = "自动授予省电白名单、自启动与 HyperOS 后台弹出界面权限",
+                    BasicComponent(
+                        title = "3. 一键 Root 后台防杀与自启动授权",
+                        summary = "自动授予省电白名单、开机自启与 HyperOS 后台弹出界面权限",
                         onClick = {
                             rootScope.launch(Dispatchers.IO) {
                                 val pkg = ctxForRoot.packageName
@@ -134,6 +145,7 @@ fun SettingsPage(
                                     "appops set $pkg RUN_IN_BACKGROUND allow",
                                     "appops set $pkg RUN_ANY_IN_BACKGROUND allow",
                                     "appops set $pkg SYSTEM_ALERT_WINDOW allow",
+                                    "appops set $pkg BOOT_COMPLETED allow",
                                     "appops set $pkg 10021 allow",
                                     "appops set $pkg 10008 allow"
                                 ).joinToString("; ")
@@ -142,17 +154,35 @@ fun SettingsPage(
                                     p.waitFor() == 0
                                 }.getOrDefault(false)
                                 withContext(Dispatchers.Main) {
+                                    rootGranted = ok
                                     Toast.makeText(
                                         ctxForRoot,
-                                        if (ok) "Root 后台防杀与 HyperOS 后台弹窗权限已全部授予" else "未获取到 Root 权限，请检查 Magisk/KernelSU 授权",
+                                        if (ok) "Root 后台防杀与自启动权限已全部授予" else "未获取到 Root 权限，请检查 Magisk/KernelSU 授权",
                                         Toast.LENGTH_LONG
                                     ).show()
                                 }
                             }
+                        },
+                        endActions = {
+                            SetupStatusPill(granted = rootGranted, okText = "已授权", pendingText = "去授权")
+                        }
+                    )
+                    SuperSwitch(
+                        title = "4. 开机自启动",
+                        summary = if (bootAutoStart) "已开启：手机重启后自动恢复后台状态与未完成同步" else "已关闭",
+                        checked = bootAutoStart,
+                        onCheckedChange = { enabled ->
+                            bootAutoStart = enabled
+                            appPrefs.setBootAutoStartEnabled(enabled)
+                            Toast.makeText(
+                                ctxForRoot,
+                                if (enabled) "已开启开机自启动" else "已关闭开机自启动",
+                                Toast.LENGTH_SHORT
+                            ).show()
                         }
                     )
                     SuperArrow(
-                        title = "4. 重新打开新手引导向导",
+                        title = "5. 重新打开新手引导向导",
                         summary = "一步步检查 LSPosed、悬浮窗与本地 AI 模型配置",
                         onClick = onReopenOnboarding
                     )
@@ -178,6 +208,7 @@ fun SettingsPage(
                         MiuixSegmentedSwitch(
                             options = listOf("手动弹窗确认", "全自动记账 (Toast)"),
                             selectedIndex = if (autoRecordToastOnly) 1 else 0,
+                            accentColor = LedgerColors.IncomeGreen,
                             onSelect = { idx -> onToggleAutoRecordToastOnly(idx == 1) }
                         )
                     }
@@ -311,5 +342,31 @@ fun SettingsPage(
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun SetupStatusPill(
+    granted: Boolean,
+    okText: String,
+    pendingText: String
+) {
+    val bgColor = if (granted) {
+        LedgerColors.IncomeGreen.copy(alpha = 0.14f)
+    } else {
+        LedgerColors.ExpenseRed.copy(alpha = 0.12f)
+    }
+    val textColor = if (granted) LedgerColors.IncomeGreen else LedgerColors.ExpenseRed
+    Box(
+        modifier = Modifier
+            .clip(RoundedCornerShape(999.dp))
+            .background(bgColor)
+            .padding(horizontal = 10.dp, vertical = 4.dp)
+    ) {
+        Text(
+            text = if (granted) okText else pendingText,
+            fontSize = 11.sp,
+            color = textColor
+        )
     }
 }

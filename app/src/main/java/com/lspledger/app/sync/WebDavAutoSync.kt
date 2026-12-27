@@ -39,19 +39,6 @@ object WebDavAutoSync {
         // Flush any interrupted upload from an earlier session
         if (prefs.hasPendingWebDavSync()) {
             enqueueJob(appCtx, minLatencyMs = 1_000L)
-            return
-        }
-
-        val interval = prefs.getWebDavSyncInterval()
-        val thresholdMs = when (interval) {
-            WebDavSyncInterval.DAILY -> DAY_MS
-            WebDavSyncInterval.WEEKLY -> WEEK_MS
-            else -> return
-        }
-        val lastSync = prefs.getLastWebDavSyncAt()
-        if (System.currentTimeMillis() - lastSync >= thresholdMs) {
-            prefs.setPendingWebDavSync(true)
-            enqueueJob(appCtx, minLatencyMs = 1_500L)
         }
     }
 

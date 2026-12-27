@@ -157,17 +157,17 @@ fun LocalSlmCard(
             }
         }
 
-        BasicComponent(title = titleText, summary = statusSummary)
-
+        // Plan selector FIRST (green active pill), followed by the selected model's status details
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 6.dp),
+                .padding(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 4.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             MiuixSegmentedSwitch(
                 options = LocalAiBackend.entries.map { it.label },
                 selectedIndex = LocalAiBackend.entries.indexOf(localAiBackend).coerceAtLeast(0),
+                accentColor = LedgerColors.IncomeGreen,
                 onSelect = { idx ->
                     val chosen = LocalAiBackend.entries.getOrElse(idx) { LocalAiBackend.PLAN_A_BGE }
                     onChangeLocalAiBackend(chosen)
@@ -183,6 +183,8 @@ fun LocalSlmCard(
                 }
             )
         }
+
+        BasicComponent(title = titleText, summary = statusSummary)
 
         SuperSwitch(
             title = "启用本地 AI 自动识别",
