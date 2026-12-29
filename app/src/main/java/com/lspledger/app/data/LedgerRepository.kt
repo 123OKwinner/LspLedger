@@ -226,6 +226,32 @@ class LedgerRepository(context: Context) {
 
     fun queryCategoriesSync(): List<CategoryEntity> = queryCategories()
 
+    /**
+     * Look up the user's most recently confirmed category for an exact merchant/stall note
+     * (e.g. cryptic personal QR stalls like "uan" or "张*" that no AI can recognize on first sight).
+     */
+    fun findPreferredCategoryForMerchantSync(merchantName: String, type: RecordType): String? {
+        val clean = merchantName.trim()
+        if (clean.length < 2 || clean in setOf("微信支付", "支付宝", "转账", "红包", "零钱支付", "微信转账")) {
+            return null
+        }
+        val db = dbHelper.readableDatabase
+        db.rawQuery(
+            """
+            SELECT c.name
+            FROM transactions t
+            JOIN categories c ON t.category_id = c.id
+            WHERE t.type = ? AND LOWER(TRIM(t.note)) = LOWER(?)
+            ORDER BY t.occurred_at DESC, t.id DESC
+            LIMIT 1
+            """.trimIndent(),
+            arrayOf(type.dbValue, clean)
+        ).use { cursor ->
+            if (cursor.moveToFirst()) return cursor.getString(0)
+        }
+        return null
+    }
+
     fun queryAllRawEventsSync(limit: Int = 500): List<RawEventItem> {
         val db = dbHelper.readableDatabase
         val list = mutableListOf<RawEventItem>()

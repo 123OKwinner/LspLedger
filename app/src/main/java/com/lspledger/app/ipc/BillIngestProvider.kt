@@ -133,14 +133,17 @@ class BillIngestProvider : ContentProvider() {
                 }
                 if (slm.ok) {
                     val finalAmt = slm.amountCents?.takeIf { it > 0L } ?: amountCents
-                    val summaryText = slm.note.ifBlank { rawText }
+                    val merchantHint = extractMerchantFromRaw(rawText).ifBlank { slm.note }
+                    val rememberedCat = repo.findPreferredCategoryForMerchantSync(merchantHint, slm.recordType)
+                    val finalCat = rememberedCat ?: slm.category
+                    val summaryText = slm.note.ifBlank { merchantHint.ifBlank { rawText } }
                     FloatingConfirmService.show(
                         context = ctx,
                         source = source,
                         rawText = summaryText,
                         amountCents = finalAmt,
                         type = slm.recordType,
-                        suggestedCategory = slm.category
+                        suggestedCategory = finalCat
                     )
                 } else {
                     FloatingConfirmService.show(
@@ -175,7 +178,9 @@ class BillIngestProvider : ContentProvider() {
                 // falling back to regex amount only if Local AI couldn't extract a positive amount.
                 val finalAmount = slm.amountCents?.takeIf { it > 0L } ?: amountCents?.takeIf { it > 0L }
                 val finalType = if (slm.ok) slm.recordType else match.recordType
-                val finalCategory = if (slm.ok) slm.category else match.category
+                val merchantHint = extractMerchantFromRaw(rawText).ifBlank { slm.note }
+                val rememberedCat = repo.findPreferredCategoryForMerchantSync(merchantHint, finalType)
+                val finalCategory = rememberedCat ?: (if (slm.ok) slm.category else match.category)
                 val displayText = if (slm.ok && slm.note.isNotBlank()) {
                     "${slm.note} · [本地AI ${slm.latencyMs}ms] $rawText"
                 } else {
@@ -358,6 +363,16 @@ class BillIngestProvider : ContentProvider() {
         mainHandler.post {
             Toast.makeText(context.applicationContext, message, Toast.LENGTH_SHORT).show()
         }
+    }
+
+    private fun extractMerchantFromRaw(rawText: String): String {
+        Regex("商户:([^|\\n<]{1,32})").find(rawText)?.groupValues?.getOrNull(1)?.trim()?.takeIf { it.isNotEmpty() }
+            ?.let { return it }
+        Regex("<display_name>(?:<!\\[CDATA\\[)?([^<\\]]{1,32})(?:\\]\\]>)?</display_name>")
+            .find(rawText)?.groupValues?.getOrNull(1)?.trim()
+            ?.takeIf { it.isNotEmpty() && it != "微信支付" }
+            ?.let { return it }
+        return ""
     }
 
     private fun sourceToTag(source: String): String = when (source) {

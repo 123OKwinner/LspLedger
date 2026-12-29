@@ -159,6 +159,7 @@ class WeChatDatabaseHookStrategy(
         val parts = mutableListOf<String>()
         val title = extractXmlTag(rawBody, "title")
         val des = extractXmlTag(rawBody, "des")
+        val displayName = extractXmlTag(rawBody, "display_name")
         val feeDesc = extractXmlTag(rawBody, "feedesc")
         val paySubType = extractXmlTag(rawBody, "paysubtype")
         val payMemo = extractXmlTag(rawBody, "pay_memo")
@@ -189,6 +190,7 @@ class WeChatDatabaseHookStrategy(
             }
             type == TYPE_MSG_BOX || (table == TABLE_APP_MESSAGE && type == APPMSG_TYPE_ARTICLE) -> {
                 if (title.isNotEmpty()) parts.add(title)
+                if (displayName.isNotEmpty() && displayName != "微信支付") parts.add("商户:$displayName")
                 if (des.isNotEmpty()) parts.add(des.replace("\n", " "))
             }
             type == TYPE_GROUP_SYSTEM -> {

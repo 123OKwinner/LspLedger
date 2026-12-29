@@ -404,7 +404,7 @@ object LocalSlmEngine {
                 append(funCat).append("(电影/游戏/视频会员)；")
                 append(lifeCat).append("(房租/水电/话费)；")
                 append(medCat).append("(医院/药房)；")
-                append(studyCat).append("(书/课程)。备注只写2-5字商户名，去掉公司、门店和支付方式。")
+                append(studyCat).append("(书/课程)。无明显商户线索时结合时段与金额推断（如饭点小额多为").append(foodCat).append("）。备注只写2-5字商户名，去掉公司、门店和支付方式。")
                 append(habitLine)
                 append("<|im_end|>\n")
                 append("<|im_start|>user\n[支出] 微信支付凭证 | ¥36.00 | 收款方:深圳市星巴克咖啡有限公司万象城店<|im_end|>\n")
@@ -423,8 +423,9 @@ object LocalSlmEngine {
                 append("<|im_start|>assistant\n支出|200.00|").append(outTransferCat).append("|张三转账<|im_end|>\n")
             }
 
-            // Dynamic per-bill suffix (~20-40 tokens only!)
-            val suffix = "<|im_start|>user\n$dirHint$cleanRaw<|im_end|>\n<|im_start|>assistant\n"
+            // Dynamic per-bill suffix (~25-45 tokens) with current HH:mm time hint for cryptic/nameless stalls
+            val timeHint = java.text.SimpleDateFormat("HH:mm", java.util.Locale.US).format(java.util.Date())
+            val suffix = "<|im_start|>user\n[时间:$timeHint] $dirHint$cleanRaw<|im_end|>\n<|im_start|>assistant\n"
 
             // Disk-persisted KV cache snapshot path keyed by (variant + prefix hash)
             val kvDir = File(getModelsDir(context), "kvcache").apply { if (!exists()) mkdirs() }
@@ -675,10 +676,16 @@ object LocalSlmEngine {
                 .map { it.trim() }
                 .filter { it.isNotEmpty() && !it.startsWith("[WCDB ") }
             val xmlPart = trimmed.substring(xmlStart)
-            val extractedTags = listOf("title", "des", "feedesc", "pay_memo", "receivertitle", "sendertitle")
+            val extractedTags = listOf("title", "display_name", "des", "feedesc", "pay_memo", "receivertitle", "sendertitle")
                 .mapNotNull { tag ->
                     val regex = Regex("<$tag>(?:<!\\[CDATA\\[)?(.*?)(?:\\]\\]>)?\\s*</$tag>", RegexOption.DOT_MATCHES_ALL)
-                    regex.find(xmlPart)?.groupValues?.getOrNull(1)?.trim()?.takeIf { it.isNotEmpty() }
+                    val value = regex.find(xmlPart)?.groupValues?.getOrNull(1)?.trim()?.takeIf { it.isNotEmpty() }
+                    when {
+                        value == null -> null
+                        tag == "display_name" && value == "微信支付" -> null
+                        tag == "display_name" -> "商户:$value"
+                        else -> value
+                    }
                 }
                 .distinct()
             val prefixTag = if (isSendOutgoing && headerLines.none { it.contains("转出") || it.contains("发出") }) {
