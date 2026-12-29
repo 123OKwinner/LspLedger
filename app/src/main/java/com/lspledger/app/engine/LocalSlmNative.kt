@@ -35,4 +35,11 @@ object LocalSlmNative {
     external fun nativeInfer(prompt: String, maxTokens: Int): String
     external fun nativeInferWithPrefix(prefix: String, suffix: String, maxTokens: Int): String
     external fun nativeInferWithPrefixCache(prefix: String, suffix: String, cachePath: String, maxTokens: Int): String
+    external fun nativeInferWithPrefixCacheGrammar(
+        prefix: String,
+        suffix: String,
+        cachePath: String,
+        grammar: String,
+        maxTokens: Int
+    ): String
 }

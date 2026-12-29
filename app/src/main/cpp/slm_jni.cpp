@@ -207,12 +207,13 @@ Java_com_lspledger_app_engine_LocalSlmNative_nativeIsLoaded(
 
 extern "C"
 JNIEXPORT jstring JNICALL
-Java_com_lspledger_app_engine_LocalSlmNative_nativeInferWithPrefixCache(
+Java_com_lspledger_app_engine_LocalSlmNative_nativeInferWithPrefixCacheGrammar(
     JNIEnv* env,
     jobject /*thiz*/,
     jstring jPrefix,
     jstring jSuffix,
     jstring jCachePath,
+    jstring jGrammar,
     jint maxTokens
 ) {
     std::lock_guard<std::mutex> lock(g_mutex);
@@ -223,18 +224,22 @@ Java_com_lspledger_app_engine_LocalSlmNative_nativeInferWithPrefixCache(
     const char* prefixChars = env->GetStringUTFChars(jPrefix, nullptr);
     const char* suffixChars = env->GetStringUTFChars(jSuffix, nullptr);
     const char* cacheChars = jCachePath ? env->GetStringUTFChars(jCachePath, nullptr) : nullptr;
+    const char* grammarChars = jGrammar ? env->GetStringUTFChars(jGrammar, nullptr) : nullptr;
     if (!prefixChars || !suffixChars) {
         if (prefixChars) env->ReleaseStringUTFChars(jPrefix, prefixChars);
         if (suffixChars) env->ReleaseStringUTFChars(jSuffix, suffixChars);
         if (cacheChars) env->ReleaseStringUTFChars(jCachePath, cacheChars);
+        if (grammarChars) env->ReleaseStringUTFChars(jGrammar, grammarChars);
         return env->NewStringUTF("");
     }
     std::string prefix(prefixChars);
     std::string suffix(suffixChars);
     std::string cachePath(cacheChars ? cacheChars : "");
+    std::string grammarStr(grammarChars ? grammarChars : "");
     env->ReleaseStringUTFChars(jPrefix, prefixChars);
     env->ReleaseStringUTFChars(jSuffix, suffixChars);
     if (cacheChars) env->ReleaseStringUTFChars(jCachePath, cacheChars);
+    if (grammarChars) env->ReleaseStringUTFChars(jGrammar, grammarChars);
 
     const llama_vocab* vocab = llama_model_get_vocab(g_model);
     if (!vocab) return env->NewStringUTF("");
@@ -323,9 +328,17 @@ Java_com_lspledger_app_engine_LocalSlmNative_nativeInferWithPrefixCache(
         return env->NewStringUTF("");
     }
 
-    // 3. Greedy decoding with immediate newline early-stop (~8-14 tokens)
+    // 3. Constrained GBNF grammar + greedy decoding with immediate newline early-stop (~8-14 tokens)
     llama_sampler_chain_params sparams = llama_sampler_chain_default_params();
     llama_sampler* smpl = llama_sampler_chain_init(sparams);
+    if (!grammarStr.empty()) {
+        llama_sampler* grm = llama_sampler_init_grammar(vocab, grammarStr.c_str(), "root");
+        if (grm != nullptr) {
+            llama_sampler_chain_add(smpl, grm);
+        } else {
+            LOGW("Failed to initialize GBNF grammar sampler; falling back to unconstrained greedy");
+        }
+    }
     llama_sampler_chain_add(smpl, llama_sampler_init_greedy());
 
     std::string output;
@@ -373,6 +386,24 @@ Java_com_lspledger_app_engine_LocalSlmNative_nativeInferWithPrefixCache(
     llama_sampler_free(smpl);
     std::string clean = sanitize_utf8(output);
     return env->NewStringUTF(clean.c_str());
+}
+
+extern "C"
+JNIEXPORT jstring JNICALL
+Java_com_lspledger_app_engine_LocalSlmNative_nativeInferWithPrefixCache(
+    JNIEnv* env,
+    jobject thiz,
+    jstring jPrefix,
+    jstring jSuffix,
+    jstring jCachePath,
+    jint maxTokens
+) {
+    jstring empty = env->NewStringUTF("");
+    jstring res = Java_com_lspledger_app_engine_LocalSlmNative_nativeInferWithPrefixCacheGrammar(
+        env, thiz, jPrefix, jSuffix, jCachePath, empty, maxTokens
+    );
+    env->DeleteLocalRef(empty);
+    return res;
 }
 
 extern "C"

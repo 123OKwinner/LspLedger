@@ -368,6 +368,7 @@ private fun LspLedgerRootScreen() {
                         xposedStatus = xposedStatus,
                         overlayOpaque = overlayOpaque,
                         autoRecordToastOnly = autoRecordToastOnly,
+                        isCategoryLocked = localAiBackend == LocalAiBackend.PLAN_D_LEDGER_0_5B,
                         canOverlay = canOverlay,
                         categories = categories,
                         transactions = transactions,
@@ -385,7 +386,11 @@ private fun LspLedgerRootScreen() {
                             )
                             context.startActivity(intent)
                         },
-                        onOpenCategoryManager = { showCategoryManager = true },
+                        onOpenCategoryManager = {
+                            if (localAiBackend != LocalAiBackend.PLAN_D_LEDGER_0_5B) {
+                                showCategoryManager = true
+                            }
+                        },
                         onSaveWebDavConfig = { url, user, pass, encPass ->
                             appPrefs.saveWebDavConfig(url, user, pass, encPass)
                         },
@@ -438,7 +443,7 @@ private fun LspLedgerRootScreen() {
         )
 
         CategoryManagerOverlay(
-            visible = showCategoryManager,
+            visible = showCategoryManager && localAiBackend != LocalAiBackend.PLAN_D_LEDGER_0_5B,
             categories = categories,
             onDismiss = { showCategoryManager = false },
             onAddCategory = { name, type, colorHex, iconKey ->

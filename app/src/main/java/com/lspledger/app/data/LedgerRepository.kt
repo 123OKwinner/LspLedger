@@ -174,7 +174,7 @@ class LedgerRepository(context: Context) {
         return 1L
     }
 
-    fun isDuplicateRecentEventSync(source: String, amountCents: Long?, rawText: String, windowMs: Long = 8_000L): Boolean {
+    fun isDuplicateRecentEventSync(source: String, amountCents: Long?, rawText: String, windowMs: Long = 15_000L): Boolean {
         val db = dbHelper.readableDatabase
         val since = System.currentTimeMillis() - windowMs
         // Only dedup against actually popped/recorded bills — NEVER let ignored/pending events

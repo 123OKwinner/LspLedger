@@ -69,11 +69,11 @@ fun LocalSlmCard(
     var bgeTrainedCats by remember { mutableStateOf(0) }
     var bgeTrainedSamples by remember { mutableStateOf(0) }
 
-    // Plan B (Qwen2.5-1.5B) / Plan C (Qwen2.5-3B) GGUF via llama.cpp
-    val activeSlmVariant = if (localAiBackend == LocalAiBackend.PLAN_C_QWEN_3B) {
-        SlmVariant.QWEN_3B
-    } else {
-        SlmVariant.QWEN_1_5B
+    // Plan B (1.5B) / Plan C (3B) / Plan D (0.5B Ledger) GGUF via llama.cpp + GBNF constrained decoding
+    val activeSlmVariant = when (localAiBackend) {
+        LocalAiBackend.PLAN_C_QWEN_3B -> SlmVariant.QWEN_3B
+        LocalAiBackend.PLAN_D_LEDGER_0_5B -> SlmVariant.QWEN_0_5B_LEDGER
+        else -> SlmVariant.QWEN_1_5B
     }
     var slmAvailable by remember(activeSlmVariant) { mutableStateOf(LocalSlmEngine.isModelAvailable(context, activeSlmVariant)) }
     var slmSizeMb by remember(activeSlmVariant) { mutableStateOf(LocalSlmEngine.getModelSizeMb(context, activeSlmVariant)) }
@@ -126,6 +126,7 @@ fun LocalSlmCard(
             LocalAiBackend.PLAN_A_BGE -> "方案 A · 轻量语义"
             LocalAiBackend.PLAN_B_QWEN_1_5B -> "方案 B · Qwen2.5-1.5B（推荐）"
             LocalAiBackend.PLAN_C_QWEN_3B -> "方案 C · Qwen2.5-3B（高精度）"
+            LocalAiBackend.PLAN_D_LEDGER_0_5B -> "方案 D · 0.5B 记账特化版"
         }
         val statusSummary = when (localAiBackend) {
             LocalAiBackend.PLAN_A_BGE -> if (bgeAvailable) {
@@ -139,19 +140,21 @@ fun LocalSlmCard(
             } else {
                 "首次使用请点下方下载模型 (~98 MB)"
             }
-            LocalAiBackend.PLAN_B_QWEN_1_5B, LocalAiBackend.PLAN_C_QWEN_3B -> buildString {
+            LocalAiBackend.PLAN_B_QWEN_1_5B,
+            LocalAiBackend.PLAN_C_QWEN_3B,
+            LocalAiBackend.PLAN_D_LEDGER_0_5B -> buildString {
                 if (!LocalSlmNative.isLibraryLoaded) {
                     append("推理组件未加载")
                 } else if (slmAvailable) {
-                    append(String.format(Locale.US, "已就绪 (%.1f MB)", slmSizeMb))
+                    append(String.format(Locale.US, "已就绪 (%.1f MB) · 已启用分类语法约束", slmSizeMb))
                     if (slmInMemory) {
-                        append(" · 已加载（空闲自动释放）")
+                        append(" · 已加载")
                     }
                 } else {
-                    if (localAiBackend == LocalAiBackend.PLAN_C_QWEN_3B) {
-                        append("未下载模型（约 1.85 GB，识别准确度更高）")
-                    } else {
-                        append("未下载模型（约 935 MB，速度与准确度均衡）")
+                    when (localAiBackend) {
+                        LocalAiBackend.PLAN_C_QWEN_3B -> append("未下载模型（约 1.85 GB，识别准确度更高）")
+                        LocalAiBackend.PLAN_D_LEDGER_0_5B -> append("未下载模型（约 380 MB，支持导入 LoRA 微调特化 .gguf）")
+                        else -> append("未下载模型（约 935 MB，速度与准确度均衡）")
                     }
                 }
             }
@@ -177,6 +180,7 @@ fun LocalSlmCard(
                             LocalAiBackend.PLAN_A_BGE -> "已切换至方案 A"
                             LocalAiBackend.PLAN_B_QWEN_1_5B -> "已切换至方案 B"
                             LocalAiBackend.PLAN_C_QWEN_3B -> "已切换至方案 C"
+                            LocalAiBackend.PLAN_D_LEDGER_0_5B -> "已切换至 0.5B 记账特化版"
                         },
                         Toast.LENGTH_SHORT
                     ).show()
@@ -366,9 +370,13 @@ fun LocalSlmCard(
                 }
             }
 
-            // Plan B (Qwen 1.5B Q4_0) & Plan C (Qwen 3B Q4_0)
-            if (localAiBackend == LocalAiBackend.PLAN_B_QWEN_1_5B || localAiBackend == LocalAiBackend.PLAN_C_QWEN_3B) {
-                val planShortName = if (localAiBackend == LocalAiBackend.PLAN_C_QWEN_3B) "方案 C" else "方案 B"
+            // Plan B (1.5B) / Plan C (3B) / Plan D (0.5B Ledger)
+            if (localAiBackend != LocalAiBackend.PLAN_A_BGE) {
+                val planShortName = when (localAiBackend) {
+                    LocalAiBackend.PLAN_C_QWEN_3B -> "方案 C"
+                    LocalAiBackend.PLAN_D_LEDGER_0_5B -> "特化 0.5B"
+                    else -> "方案 B"
+                }
                 if (slmDownloading) {
                     Text(
                         text = slmDownloadText.ifBlank { "正在连接 ModelScope 镜像..." },

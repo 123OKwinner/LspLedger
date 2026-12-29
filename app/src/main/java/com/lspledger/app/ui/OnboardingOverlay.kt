@@ -98,11 +98,13 @@ fun OnboardingOverlay(
         val bgeReady = remember(modelCheckTick) { BgeOnnxEncoder.isModelAvailable(context) }
         val q15Ready = remember(modelCheckTick) { LocalSlmEngine.isModelAvailable(context, SlmVariant.QWEN_1_5B) }
         val q3Ready = remember(modelCheckTick) { LocalSlmEngine.isModelAvailable(context, SlmVariant.QWEN_3B) }
+        val q05Ready = remember(modelCheckTick) { LocalSlmEngine.isModelAvailable(context, SlmVariant.QWEN_0_5B_LEDGER) }
 
         val selectedReady = when (localAiBackend) {
             LocalAiBackend.PLAN_A_BGE -> bgeReady
             LocalAiBackend.PLAN_B_QWEN_1_5B -> q15Ready
             LocalAiBackend.PLAN_C_QWEN_3B -> q3Ready
+            LocalAiBackend.PLAN_D_LEDGER_0_5B -> q05Ready
         }
 
         Column(
@@ -369,6 +371,10 @@ fun OnboardingOverlay(
                                                 dlStatus = String.format(Locale.US, "下载中 %.1f%% (%.1f / %.1f MB)", dlProgress * 100f, d / 1048576.0, t / 1048576.0)
                                             }
                                             LocalAiBackend.PLAN_C_QWEN_3B -> LocalSlmEngine.downloadModel(context, SlmVariant.QWEN_3B) { d, t ->
+                                                dlProgress = if (t > 0) d.toFloat() / t else 0f
+                                                dlStatus = String.format(Locale.US, "下载中 %.1f%% (%.1f / %.1f MB)", dlProgress * 100f, d / 1048576.0, t / 1048576.0)
+                                            }
+                                            LocalAiBackend.PLAN_D_LEDGER_0_5B -> LocalSlmEngine.downloadModel(context, SlmVariant.QWEN_0_5B_LEDGER) { d, t ->
                                                 dlProgress = if (t > 0) d.toFloat() / t else 0f
                                                 dlStatus = String.format(Locale.US, "下载中 %.1f%% (%.1f / %.1f MB)", dlProgress * 100f, d / 1048576.0, t / 1048576.0)
                                             }

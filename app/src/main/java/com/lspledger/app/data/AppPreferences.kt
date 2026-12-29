@@ -28,9 +28,10 @@ data class AiConfig(
 }
 
 enum class LocalAiBackend(val code: Int, val label: String) {
-    PLAN_A_BGE(0, "方案 A · BGE"),
-    PLAN_B_QWEN_1_5B(1, "方案 B · 1.5B"),
-    PLAN_C_QWEN_3B(2, "方案 C · 3B");
+    PLAN_A_BGE(0, "轻量语义"),
+    PLAN_B_QWEN_1_5B(1, "1.5B"),
+    PLAN_C_QWEN_3B(2, "3B"),
+    PLAN_D_LEDGER_0_5B(3, "特化 0.5B");
 
     companion object {
         fun fromCode(code: Int): LocalAiBackend =

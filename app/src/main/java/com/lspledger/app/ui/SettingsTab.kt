@@ -67,6 +67,7 @@ fun SettingsPage(
     xposedStatus: XposedStatus,
     overlayOpaque: Boolean,
     autoRecordToastOnly: Boolean,
+    isCategoryLocked: Boolean = false,
     canOverlay: Boolean,
     categories: List<CategoryEntity>,
     transactions: List<TransactionItem>,
@@ -219,8 +220,13 @@ fun SettingsPage(
                     }
                     SuperArrow(
                         title = "自定义分类与图标",
-                        summary = "共 ${categories.size} 个分类，支持增删改名称、颜色与矢量图标",
-                        onClick = onOpenCategoryManager
+                        summary = if (isCategoryLocked) {
+                            "当前为特化 0.5B 模型，已锁定内置分类以保证识别准确率（切换其他模型可编辑）"
+                        } else {
+                            "共 ${categories.size} 个分类，支持增删改名称、颜色与矢量图标"
+                        },
+                        enabled = !isCategoryLocked,
+                        onClick = if (isCategoryLocked) null else onOpenCategoryManager
                     )
                     SuperSwitch(
                         title = "底部记账弹窗不透明模式",

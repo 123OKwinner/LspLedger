@@ -73,12 +73,25 @@ class BillIngestProvider : ContentProvider() {
         val customRules = repo.queryCustomRulesSync()
         val match = engine.evaluateRawBill(source, rawText, customRules)
         val amountCents = match.amountCents
+        val isPendingIncomingNotice = !rawText.contains("isSend=1") && (
+            rawText.contains("待你收款") ||
+                rawText.contains("收到微信转账待收款") ||
+                (rawText.contains("请收款") && !rawText.contains("已收款"))
+            )
 
-        if (!bypassDedup && repo.isDuplicateRecentEventSync(source, amountCents, rawText)) {
-            Log.i(TAG, "event=ingest_deduped source=$source")
-            result.putBoolean(KEY_OK, true)
-            result.putString(KEY_STATUS, "DEDUPED")
-            return result
+        if (!bypassDedup) {
+            if (!isPendingIncomingNotice && !tryClaimInFlight(source, amountCents, rawText)) {
+                Log.i(TAG, "event=ingest_deduped_inflight source=$source amt=$amountCents")
+                result.putBoolean(KEY_OK, true)
+                result.putString(KEY_STATUS, "DEDUPED")
+                return result
+            }
+            if (repo.isDuplicateRecentEventSync(source, amountCents, rawText)) {
+                Log.i(TAG, "event=ingest_deduped source=$source")
+                result.putBoolean(KEY_OK, true)
+                result.putString(KEY_STATUS, "DEDUPED")
+                return result
+            }
         }
 
         // Pure Local AI recognition pipeline (Plan A: BGE / Plan B: Qwen 1.5B / Plan C: Qwen 3B)
@@ -413,6 +426,34 @@ class BillIngestProvider : ContentProvider() {
         const val KEY_STATUS = "status"
         private const val OVERLAY_HEADSTART_DELAY_MS = 1200L
         private const val BGE_GRACEFUL_DELAY_MS = 800L
+        private const val IN_FLIGHT_DEDUP_WINDOW_MS = 15_000L
+
+        private val dedupLock = Any()
+        private val recentInFlightKeys = LinkedHashMap<String, Long>()
+
+        private fun tryClaimInFlight(source: String, amountCents: Long?, rawText: String): Boolean {
+            val now = System.currentTimeMillis()
+            val prefix = source.substringBefore('_')
+            val key = if (amountCents != null && amountCents > 0L) {
+                "$prefix:$amountCents"
+            } else {
+                "$prefix:RAW:${rawText.take(80).hashCode()}"
+            }
+            synchronized(dedupLock) {
+                val it = recentInFlightKeys.entries.iterator()
+                while (it.hasNext()) {
+                    if (now - it.next().value > IN_FLIGHT_DEDUP_WINDOW_MS) {
+                        it.remove()
+                    }
+                }
+                val prev = recentInFlightKeys[key]
+                if (prev != null && now - prev <= IN_FLIGHT_DEDUP_WINDOW_MS) {
+                    return false
+                }
+                recentInFlightKeys[key] = now
+                return true
+            }
+        }
 
         private val ALLOWED_CALLER_PACKAGES = setOf(
             "com.lspledger.app",
