@@ -22,8 +22,11 @@ set(GGML_CPU_ALL_VARIANTS OFF CACHE BOOL "" FORCE)
 
 if(ANDROID_ABI STREQUAL "arm64-v8a")
     set(GGML_SYSTEM_ARCH "ARM" CACHE STRING "" FORCE)
+    # Universal ARMv8.2-A baseline (compatible with Dimensity 700/800/1200/8100/8200/8300/9000+,
+    # Snapdragon 855/865/870/888/8 Gen 1/2/3/Elite, Kirin, etc. — no hardcoded i8mm/SVE/SME SIGILL).
+    set(GGML_CPU_ARM_ARCH "armv8.2-a+dotprod+fp16" CACHE STRING "" FORCE)
     set(GGML_CPU_KLEIDIAI ON CACHE BOOL "" FORCE)
-    add_compile_options(-O3 -march=armv8.2-a+dotprod+fp16+i8mm)
+    add_compile_options(-O3 -march=armv8.2-a+dotprod+fp16)
 endif()
 
 set(LLAMA_SRC "${CMAKE_CURRENT_LIST_DIR}/../../../../third_party/llama.cpp")
