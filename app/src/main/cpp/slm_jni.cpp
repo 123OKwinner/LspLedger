@@ -7,6 +7,7 @@
 #include <vector>
 
 #include "llama.h"
+#include "ggml-backend.h"
 
 #define LOG_TAG "LspLedgerSLM"
 #define LOGI(...) __android_log_print(ANDROID_LOG_INFO, LOG_TAG, __VA_ARGS__)
@@ -122,6 +123,30 @@ Java_com_lspledger_app_engine_LocalSlmNative_nativeLoadModelEx(
     std::lock_guard<std::mutex> lock(g_mutex);
     if (!g_backend_initialized) {
         llama_log_set(quiet_log_callback, nullptr);
+        // Probe & load the highest-tier ARM64 CPU backend supported by this SoC at runtime.
+        // Each variant's ggml_backend_score() runs safe armv8-a HWCAP checks (-fno-lto),
+        // preventing SIGILL on Dimensity/older Snapdragon while unlocking i8mm/SVE2/SME on flagships.
+        static const char* kCpuBackends[] = {
+            "libggml-cpu-android_armv9.2_2.so",
+            "libggml-cpu-android_armv9.2_1.so",
+            "libggml-cpu-android_armv9.0_1.so",
+            "libggml-cpu-android_armv8.6_1.so",
+            "libggml-cpu-android_armv8.2_2.so",
+            "libggml-cpu-android_armv8.2_1.so",
+            "libggml-cpu-android_armv8.0_1.so",
+        };
+        bool loadedAny = false;
+        for (const char* backendSo : kCpuBackends) {
+            if (ggml_backend_load(backendSo) != nullptr) {
+                LOGI("Selected optimal CPU backend: %s", backendSo);
+                loadedAny = true;
+                break;
+            }
+        }
+        if (!loadedAny) {
+            LOGW("No dynamic CPU backend matched; falling back to default ggml_backend_load_all");
+            ggml_backend_load_all();
+        }
         llama_backend_init();
         g_backend_initialized = true;
     }
