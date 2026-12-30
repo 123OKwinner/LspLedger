@@ -21,6 +21,7 @@ import com.lspledger.app.engine.LocalKotlinRuleEngine
 import com.lspledger.app.engine.LocalSlmEngine
 import com.lspledger.app.overlay.FloatingConfirmService
 import com.lspledger.app.overlay.PendingAiTracker
+import com.lspledger.app.overlay.SuperIslandNotifier
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
 
@@ -250,12 +251,25 @@ class BillIngestProvider : ContentProvider() {
                         confidence = if (slm.ok) 0.95f else match.confidence,
                         status = if (autoRecordToastOnly) "AUTO_RECORDED_AI" else "AUTO_NO_OVERLAY_PERM"
                     )
-                    val toastMsg = if (autoRecordToastOnly) {
-                        "已自动记账：${finalType.label} · $finalCategory · ¥${formatCents(finalAmount)}"
+                    val islandShown = if (autoRecordToastOnly) {
+                        SuperIslandNotifier.notifyAutoRecorded(
+                            context = ctx,
+                            type = finalType,
+                            category = finalCategory,
+                            amountCents = finalAmount,
+                            note = cleanNote
+                        )
                     } else {
-                        "LspLedger 本地 AI 已记录：${finalType.label} · $finalCategory · ¥${formatCents(finalAmount)}"
+                        false
                     }
-                    showToast(ctx, toastMsg)
+                    if (!islandShown) {
+                        val toastMsg = if (autoRecordToastOnly) {
+                            "已自动记账：${finalType.label} · $finalCategory · ¥${formatCents(finalAmount)}"
+                        } else {
+                            "LspLedger 本地 AI 已记录：${finalType.label} · $finalCategory · ¥${formatCents(finalAmount)}"
+                        }
+                        showToast(ctx, toastMsg)
+                    }
                 } else {
                     repo.recordRawEventSync(
                         source = source,
@@ -357,7 +371,20 @@ class BillIngestProvider : ContentProvider() {
                 confidence = match.confidence,
                 status = if (autoRecordToastOnly) "AUTO_RECORDED_AI" else "AUTO_NO_OVERLAY_PERM"
             )
-            showToast(ctx, "已自动记账：${match.recordType.label} · ${match.category} · ¥${formatCents(amountCents)}")
+            val islandShown = if (autoRecordToastOnly) {
+                SuperIslandNotifier.notifyAutoRecorded(
+                    context = ctx,
+                    type = match.recordType,
+                    category = match.category,
+                    amountCents = amountCents,
+                    note = match.merchant
+                )
+            } else {
+                false
+            }
+            if (!islandShown) {
+                showToast(ctx, "已自动记账：${match.recordType.label} · ${match.category} · ¥${formatCents(amountCents)}")
+            }
             result.putBoolean(KEY_OK, true)
             result.putString(KEY_STATUS, if (autoRecordToastOnly) "AUTO_RECORDED_AI" else "AUTO_NO_OVERLAY_PERM")
         }

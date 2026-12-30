@@ -45,6 +45,7 @@ import com.lspledger.app.data.LedgerRepository
 import com.lspledger.app.data.TransactionItem
 import com.lspledger.app.data.WebDavConfig
 import com.lspledger.app.data.WebDavSyncInterval
+import com.lspledger.app.overlay.SuperIslandNotifier
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -152,7 +153,11 @@ fun SettingsPage(
                                     "appops set $pkg SYSTEM_ALERT_WINDOW allow",
                                     "appops set $pkg BOOT_COMPLETED allow",
                                     "appops set $pkg 10021 allow",
-                                    "appops set $pkg 10008 allow"
+                                    "appops set $pkg 10008 allow",
+                                    "pm grant --user 0 $pkg android.permission.POST_NOTIFICATIONS",
+                                    "appops set --user 0 $pkg POST_NOTIFICATION allow",
+                                    "appops set --uid $pkg POST_NOTIFICATION allow",
+                                    "appops set --user 0 $pkg POST_PROMOTED_NOTIFICATIONS allow"
                                 ).joinToString("; ")
                                 val ok = runCatching {
                                     val p = Runtime.getRuntime().exec(arrayOf("su", "-c", cmd))
@@ -197,11 +202,15 @@ fun SettingsPage(
 
             item(key = "auto_title") { SmallTitle(text = "二 · 记账方式、外观与分类") }
             item(key = "auto_card") {
+                val autoCtx = LocalContext.current
+                val islandMode = remember(autoRecordToastOnly) {
+                    SuperIslandNotifier.detectSupport(autoCtx)
+                }
                 Card(modifier = Modifier.fillMaxWidth()) {
                     BasicComponent(
                         title = "AI 识别后的入账方式",
                         summary = if (autoRecordToastOnly) {
-                            "全自动记账：不弹确认窗，直接入账并弹 Toast 显示收支、分类与金额"
+                            "全自动记账：当前设备支持「${islandMode.label}」，入账后自动提示（不支持灵动岛的设备自动降级为 Toast）"
                         } else {
                             "手动确认：弹出底部记账窗，核对后点击确认再入账"
                         }
@@ -212,7 +221,7 @@ fun SettingsPage(
                             .padding(horizontal = 16.dp, vertical = 6.dp)
                     ) {
                         MiuixSegmentedSwitch(
-                            options = listOf("手动弹窗确认", "全自动记账 (Toast)"),
+                            options = listOf("手动弹窗确认", "全自动记账 (灵动岛/Toast)"),
                             selectedIndex = if (autoRecordToastOnly) 1 else 0,
                             accentColor = LedgerColors.IncomeGreen,
                             onSelect = { idx -> onToggleAutoRecordToastOnly(idx == 1) }

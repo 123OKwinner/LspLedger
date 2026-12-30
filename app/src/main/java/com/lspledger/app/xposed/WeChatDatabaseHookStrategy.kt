@@ -121,6 +121,23 @@ class WeChatDatabaseHookStrategy(
         }
 
         val isSend = values.getAsInteger("isSend")
+        if (table == TABLE_MESSAGE && type == TYPE_RED_PACKAGE) {
+            // Skip unclaimed incoming red packet bubbles in group/private chats (isSend != 1),
+            // and skip red packet bubbles without explicit <feedesc> amount (actual claimed red packets
+            // are captured accurately by WeChatNetSceneHookStrategy with receiveStatus==2 & exact amount,
+            // while outgoing red packet payments are captured by 微信支付凭证 type=318767153).
+            val feeDesc = extractXmlTag(rawBody, "feedesc")
+            if (isSend != 1 || feeDesc.isEmpty()) {
+                return
+            }
+        }
+        if (table == TABLE_MESSAGE && type == TYPE_GROUP_SYSTEM &&
+            rawBody.contains("SystemMessages_HongbaoIcon")
+        ) {
+            // System notice "你领取了xxx的红包" carries no amount; WECHAT_LUCKY already has exact cents.
+            return
+        }
+
         val talker = values.getAsString("talker").orEmpty()
         val chatUser = WeChatRuntimeCache.resolveUser(talker)
         val payTools = WeChatRuntimeCache.getPayTools()

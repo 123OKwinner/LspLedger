@@ -25,6 +25,7 @@ class WeChatNetSceneHookStrategy(
     private val apkPath: String
 ) {
     private val executor = Executors.newSingleThreadExecutor()
+    private val seenLuckySendIds = LinkedHashSet<String>()
 
     fun installAsync() {
         executor.execute {
@@ -114,8 +115,10 @@ class WeChatNetSceneHookStrategy(
                             if (json != null && json.length() > 0) {
                                 val cls = method.declaringClass.simpleName
                                 val raw = formatLuckyPayload(cls, json)
-                                module.log(Log.INFO, TAG, "event=wechat_lucky_hit cls=$cls len=${raw.length}")
-                                dispatchToIngest("WECHAT_LUCKY", raw)
+                                if (raw != null) {
+                                    module.log(Log.INFO, TAG, "event=wechat_lucky_hit cls=$cls len=${raw.length}")
+                                    dispatchToIngest("WECHAT_LUCKY", raw)
+                                }
                             }
                         } catch (t: Throwable) {
                             module.log(Log.WARN, TAG, "event=wechat_lucky_inspect_error", t)
@@ -227,25 +230,46 @@ class WeChatNetSceneHookStrategy(
         return count
     }
 
-    private fun formatLuckyPayload(cls: String, json: JSONObject): String {
-        val sendUser = WeChatRuntimeCache.resolveUser(json.optString("sendUserName"))
-        val isSender = json.optInt("isSender", -1)
-        val changeWording = json.optString("changeWording")
-        val wishing = json.optString("wishing")
-        val direction = when {
-            isSender == 0 || changeWording.contains("已存入零钱") -> "收到红包 已存入零钱"
-            isSender == 1 -> "发出红包"
-            else -> "微信红包"
+    private fun formatLuckyPayload(cls: String, json: JSONObject): String? {
+        if (json.optInt("retcode", 0) != 0) return null
+
+        // Only trigger on genuinely claimed red packets (receiveStatus == 2) with positive exact cents.
+        // Pre-open preview responses (receiveStatus == 0, e.g. "发了一个红包，金额随机") have NO amount;
+        // letting them through caused sendId digits (1000039901...) to be misparsed as ¥10,000.00!
+        val receiveStatus = json.optInt("receiveStatus", -1)
+        val amountCents = json.optLong("amount", 0L)
+        if (receiveStatus != 2 || amountCents <= 0L) {
+            return null
         }
+
+        // Deduplicate by sendId so re-opening a red packet detail page later never triggers a 2nd popup
+        val sendId = json.optString("sendId").trim()
+        if (sendId.isNotEmpty()) {
+            synchronized(seenLuckySendIds) {
+                if (seenLuckySendIds.contains(sendId)) return null
+                seenLuckySendIds.add(sendId)
+                if (seenLuckySendIds.size > 256) {
+                    val it = seenLuckySendIds.iterator()
+                    if (it.hasNext()) {
+                        it.next()
+                        it.remove()
+                    }
+                }
+            }
+        }
+
+        val sendUser = WeChatRuntimeCache.resolveUser(json.optString("sendUserName"))
+        val wishing = json.optString("wishing").trim()
+        val yuanStr = String.format(java.util.Locale.US, "%.2f", amountCents / 100.0)
+
+        // Emit clean structured text with exact ¥amount and NO raw sendId / totalAmount / record[] noise
         return buildString {
             append("[WECHAT_LUCKY $cls")
             if (sendUser.isNotEmpty()) append(" user=$sendUser")
             append("]\n")
-            append(direction)
-            if (sendUser.isNotEmpty()) append(" | 来自:$sendUser")
-            if (wishing.isNotEmpty()) append(" | $wishing")
-            append("\n")
-            append(json.toString().take(MAX_RAW_LEN))
+            append("收到红包 已存入零钱 | ¥").append(yuanStr)
+            if (sendUser.isNotEmpty()) append(" | 来自:").append(sendUser)
+            if (wishing.isNotEmpty()) append(" | ").append(wishing)
         }
     }
 
