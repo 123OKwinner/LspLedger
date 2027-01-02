@@ -83,22 +83,7 @@ class NotificationHookStrategy(
         val appContext = resolveCurrentApplication() ?: return
 
         executor.execute {
-            try {
-                val bundle = Bundle().apply {
-                    putString("source", "${sourceTag}_NOTICE")
-                    putString("raw_text", combined)
-                }
-                val reply = appContext.contentResolver.call(
-                    INGEST_URI,
-                    "ingest_bill",
-                    null,
-                    bundle
-                )
-                val status = reply?.getString("status") ?: "NO_REPLY"
-                module.log(Log.INFO, TAG, "event=bill_dispatched source=$sourceTag status=$status")
-            } catch (t: Throwable) {
-                module.log(Log.WARN, TAG, "event=dispatch_failed source=$sourceTag", t)
-            }
+            BillIngestDispatcher.dispatch(module, appContext, "${sourceTag}_NOTICE", combined, "bill_dispatched")
         }
     }
 

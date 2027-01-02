@@ -201,6 +201,28 @@ class LedgerRepository(context: Context) {
         cursor.use { return it.moveToFirst() }
     }
 
+    /**
+     * Cross-source deduplication for bank SMS: returns true if WeChat/Alipay/UnionPay already
+     * recorded or popped a bill with the exact same amount within [windowMs] (default 60s).
+     */
+    fun hasRecentAnySourceBillSync(amountCents: Long, windowMs: Long = 60_000L): Boolean {
+        if (amountCents <= 0L) return false
+        val db = dbHelper.readableDatabase
+        val since = System.currentTimeMillis() - windowMs
+        val cursor = db.rawQuery(
+            """
+            SELECT id FROM raw_events
+            WHERE source NOT LIKE 'SMS%'
+              AND amount_cents = ?
+              AND status IN ('PENDING_OVERLAY', 'PENDING_OVERLAY_SLM', 'AUTO_NO_OVERLAY_PERM', 'AUTO_RECORDED_AI')
+              AND created_at >= ?
+            LIMIT 1
+            """.trimIndent(),
+            arrayOf(amountCents.toString(), since.toString())
+        )
+        cursor.use { return it.moveToFirst() }
+    }
+
     fun recordRawEventSync(
         source: String,
         rawText: String,

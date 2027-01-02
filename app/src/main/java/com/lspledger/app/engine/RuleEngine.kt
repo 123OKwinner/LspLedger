@@ -15,7 +15,7 @@ interface RuleEngine {
 
 data class RuleMatchResult(
     val matched: Boolean,
-    val category: String = "其他支出",
+    val category: String = "其他",
     val ruleName: String? = null,
     val confidence: Float = 0f,
     val recordType: RecordType = RecordType.EXPENSE,
@@ -127,7 +127,7 @@ class LocalKotlinRuleEngine : RuleEngine {
 
         return RuleMatchResult(
             matched = false,
-            category = "其他支出",
+            category = "其他",
             ruleName = null,
             confidence = 0.35f,
             recordType = RecordType.EXPENSE,

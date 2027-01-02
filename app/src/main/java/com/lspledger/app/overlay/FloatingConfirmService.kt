@@ -133,7 +133,7 @@ class FloatingConfirmService : Service() {
         val rawText = intent.getStringExtra(EXTRA_RAW_TEXT) ?: ""
         val amountCents = intent.getLongExtra(EXTRA_AMOUNT_CENTS, 0L)
         val type = RecordType.fromDb(intent.getStringExtra(EXTRA_TYPE) ?: RecordType.EXPENSE.dbValue)
-        val suggestedCategory = intent.getStringExtra(EXTRA_CATEGORY) ?: "其他支出"
+        val suggestedCategory = intent.getStringExtra(EXTRA_CATEGORY) ?: "其他"
         val autoRunLocalAi = intent.getBooleanExtra(EXTRA_AUTO_RUN_AI, false)
         val pendingAiRequestId = intent.getLongExtra(EXTRA_PENDING_AI_REQ_ID, -1L)
 

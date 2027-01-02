@@ -81,6 +81,25 @@ class BillIngestProvider : ContentProvider() {
             )
 
         if (!bypassDedup) {
+            // Cross-source 60s dedup for bank SMS:
+            // If SMS mentions WeChat/Alipay/Tenpay, yield 3s first so the payment app hook finishes
+            // recording; if WeChat/Alipay already caught this exact amount within 60s, skip SMS to
+            // prevent double popups. If WeChat missed it, SMS seamlessly catches it as fallback!
+            if (source.startsWith("SMS") && amountCents != null && amountCents > 0L) {
+                val mentionsThirdPartyWallet = rawText.contains("财付通") ||
+                    rawText.contains("微信支付") ||
+                    rawText.contains("支付宝")
+                if (mentionsThirdPartyWallet) {
+                    runCatching { Thread.sleep(3_000L) }
+                }
+                if (repo.hasRecentAnySourceBillSync(amountCents, windowMs = 60_000L)) {
+                    Log.i(TAG, "event=sms_deduped_cross_source amt=$amountCents")
+                    result.putBoolean(KEY_OK, true)
+                    result.putString(KEY_STATUS, "SMS_DEDUPED_CROSS_SOURCE")
+                    return result
+                }
+            }
+
             if (!isPendingIncomingNotice && !tryClaimInFlight(source, amountCents, rawText)) {
                 Log.i(TAG, "event=ingest_deduped_inflight source=$source amt=$amountCents")
                 result.putBoolean(KEY_OK, true)
@@ -115,7 +134,7 @@ class BillIngestProvider : ContentProvider() {
                 )
             if (!autoRecordToastOnly && !isFastPlanB && !isIncomingPending && amountCents != null && amountCents > 0L && Settings.canDrawOverlays(ctx)) {
                 val instantType = LocalSlmEngine.detectDefiniteDirection(rawText) ?: match.recordType
-                val fallbackCat = if (instantType == RecordType.EXPENSE) "其他支出" else "其他收入"
+                val fallbackCat = if (instantType == RecordType.EXPENSE) "其他" else "其他收入"
                 val initialCat = categories.firstOrNull { it.type == instantType && it.name == match.category }?.name
                     ?: fallbackCat
                 repo.recordRawEventSync(
@@ -415,11 +434,12 @@ class BillIngestProvider : ContentProvider() {
         return ""
     }
 
-    private fun sourceToTag(source: String): String = when (source) {
-        "WECHAT" -> "微信"
-        "ALIPAY" -> "支付宝"
-        "UNIONPAY" -> "云闪付"
-        "SANDBOX" -> "模拟"
+    private fun sourceToTag(source: String): String = when {
+        source.startsWith("WECHAT") -> "微信"
+        source.startsWith("ALIPAY") -> "支付宝"
+        source.startsWith("UNIONPAY") -> "云闪付"
+        source.startsWith("SMS") -> "银行短信"
+        source == "SANDBOX" -> "模拟"
         else -> source
     }
 
@@ -453,7 +473,7 @@ class BillIngestProvider : ContentProvider() {
         const val KEY_STATUS = "status"
         private const val OVERLAY_HEADSTART_DELAY_MS = 1200L
         private const val BGE_GRACEFUL_DELAY_MS = 800L
-        private const val IN_FLIGHT_DEDUP_WINDOW_MS = 15_000L
+        private const val IN_FLIGHT_DEDUP_WINDOW_MS = 8_000L
 
         private val dedupLock = Any()
         private val recentInFlightKeys = LinkedHashMap<String, Long>()
@@ -486,7 +506,10 @@ class BillIngestProvider : ContentProvider() {
             "com.lspledger.app",
             "com.tencent.mm",
             "com.eg.android.AlipayGphone",
-            "com.unionpay"
+            "com.unionpay",
+            "com.android.mms",
+            "com.google.android.apps.messaging",
+            "com.samsung.android.messaging"
         )
     }
 }

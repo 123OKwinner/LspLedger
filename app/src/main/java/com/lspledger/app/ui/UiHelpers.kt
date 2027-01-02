@@ -39,6 +39,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import top.yukonga.miuix.kmp.basic.Text
@@ -204,6 +205,13 @@ fun MiuixSegmentedSwitch(
                     ),
                     label = "seg_scale_$index"
                 )
+                val maxLabelLen = remember(options) { options.maxOfOrNull { it.length } ?: 0 }
+                val segFontSize = when {
+                    options.size >= 4 -> 12.sp
+                    maxLabelLen >= 8 -> 12.sp
+                    options.size == 3 || maxLabelLen >= 6 -> 13.sp
+                    else -> 14.sp
+                }
                 Box(
                     modifier = Modifier
                         .weight(1f)
@@ -217,16 +225,18 @@ fun MiuixSegmentedSwitch(
                                 haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                             }
                             onSelect(index)
-                        },
+                        }
+                        .padding(horizontal = 6.dp),
                     contentAlignment = Alignment.Center
                 ) {
                     Text(
                         text = label,
-                        fontSize = 14.sp,
-                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                        fontSize = segFontSize,
+                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
                         color = textColor,
                         maxLines = 1,
                         softWrap = false,
+                        overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.graphicsLayer {
                             scaleX = textScale
                             scaleY = textScale

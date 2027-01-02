@@ -202,6 +202,24 @@ class AppPreferences(context: Context) {
         prefs.edit().putBoolean(KEY_ROOT_SETUP_GRANTED, granted).apply()
     }
 
+    fun isAutoCheckUpdateEnabled(): Boolean = prefs.getBoolean(KEY_AUTO_CHECK_UPDATE, true)
+
+    fun setAutoCheckUpdateEnabled(enabled: Boolean) {
+        prefs.edit().putBoolean(KEY_AUTO_CHECK_UPDATE, enabled).apply()
+    }
+
+    fun getLastUpdateCheckAt(): Long = prefs.getLong(KEY_LAST_UPDATE_CHECK_AT, 0L)
+
+    fun setLastUpdateCheckAt(timestampMs: Long) {
+        prefs.edit().putLong(KEY_LAST_UPDATE_CHECK_AT, timestampMs).apply()
+    }
+
+    fun getInstalledModel05bUpdatedAt(): String = prefs.getString(KEY_MODEL_05B_UPDATED_AT, "") ?: ""
+
+    fun setInstalledModel05bUpdatedAt(updatedAt: String) {
+        prefs.edit().putString(KEY_MODEL_05B_UPDATED_AT, updatedAt).apply()
+    }
+
     companion object {
         private const val KEY_OVERLAY_OPAQUE = "overlay_opaque"
         private const val KEY_LOCAL_SLM_ENABLED = "local_slm_enabled"
@@ -221,5 +239,8 @@ class AppPreferences(context: Context) {
         private const val KEY_AUTO_RECORD_TOAST_ONLY = "auto_record_toast_only"
         private const val KEY_BOOT_AUTO_START = "boot_auto_start_enabled"
         private const val KEY_ROOT_SETUP_GRANTED = "root_setup_granted"
+        private const val KEY_AUTO_CHECK_UPDATE = "auto_check_update"
+        private const val KEY_LAST_UPDATE_CHECK_AT = "last_update_check_at"
+        private const val KEY_MODEL_05B_UPDATED_AT = "ledger_0_5b_updated_at"
     }
 }

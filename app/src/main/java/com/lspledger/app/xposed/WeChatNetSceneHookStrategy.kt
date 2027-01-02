@@ -346,17 +346,7 @@ class WeChatNetSceneHookStrategy(
     private fun dispatchToIngest(source: String, rawText: String) {
         val app = application ?: resolveCurrentApplication() ?: return
         executor.execute {
-            try {
-                val bundle = Bundle().apply {
-                    putString("source", source)
-                    putString("raw_text", rawText)
-                }
-                val reply = app.contentResolver.call(INGEST_URI, "ingest_bill", null, bundle)
-                val status = reply?.getString("status") ?: "NO_REPLY"
-                module.log(Log.INFO, TAG, "event=wechat_netscene_dispatched source=$source status=$status")
-            } catch (t: Throwable) {
-                module.log(Log.WARN, TAG, "event=wechat_netscene_dispatch_failed source=$source", t)
-            }
+            BillIngestDispatcher.dispatch(module, app, source, rawText, "wechat_netscene_dispatched")
         }
     }
 

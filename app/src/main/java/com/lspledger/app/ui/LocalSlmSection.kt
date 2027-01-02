@@ -153,7 +153,7 @@ fun LocalSlmCard(
                 } else {
                     when (localAiBackend) {
                         LocalAiBackend.PLAN_C_QWEN_3B -> append("未下载模型（约 1.85 GB，识别准确度更高）")
-                        LocalAiBackend.PLAN_D_LEDGER_0_5B -> append("未下载模型（约 380 MB，支持导入 LoRA 微调特化 .gguf）")
+                        LocalAiBackend.PLAN_D_LEDGER_0_5B -> append("未下载模型（约 336 MB，冷启动快，自动锁定内置分类）")
                         else -> append("未下载模型（约 935 MB，速度与准确度均衡）")
                     }
                 }

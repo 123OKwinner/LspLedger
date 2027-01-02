@@ -62,6 +62,10 @@ class ModuleEntry : XposedModule() {
                     NotificationHookStrategy(this, sourceTag).install()
                     log(Log.INFO, TAG, "event=alipay_hooks_ready syncMessage=$syncOk")
                 }
+                PKG_SMS_MMS, PKG_SMS_GOOGLE, PKG_SMS_SAMSUNG -> {
+                    SmsHookStrategy(this).install()
+                    log(Log.INFO, TAG, "event=sms_hooks_ready package=$pkg")
+                }
                 else -> {
                     NotificationHookStrategy(this, sourceTag).install()
                     log(Log.INFO, TAG, "event=generic_hooks_ready package=$pkg source=$sourceTag")
@@ -153,10 +157,16 @@ class ModuleEntry : XposedModule() {
         const val TAG = "LspLedgerXposed"
         const val PKG_WECHAT = "com.tencent.mm"
         const val PKG_ALIPAY = "com.eg.android.AlipayGphone"
+        const val PKG_SMS_MMS = "com.android.mms"
+        const val PKG_SMS_GOOGLE = "com.google.android.apps.messaging"
+        const val PKG_SMS_SAMSUNG = "com.samsung.android.messaging"
         val SUPPORTED_PACKAGES = mapOf(
             PKG_WECHAT to "WECHAT",
             PKG_ALIPAY to "ALIPAY",
-            "com.unionpay" to "UNIONPAY"
+            "com.unionpay" to "UNIONPAY",
+            PKG_SMS_MMS to "SMS",
+            PKG_SMS_GOOGLE to "SMS",
+            PKG_SMS_SAMSUNG to "SMS"
         )
     }
 }

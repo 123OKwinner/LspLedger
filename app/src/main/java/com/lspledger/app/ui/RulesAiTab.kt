@@ -151,7 +151,7 @@ fun RulesAiSection(
                 summary = if (aiConfig.customHabitPrompt.isNotBlank()) {
                     aiConfig.customHabitPrompt.take(40)
                 } else {
-                    "例如「给房东转账算房租」「便利店算餐饮」（点击展开编辑）"
+                    "例如「给房东转账算居住」「便利店算餐饮」（点击展开编辑）"
                 },
                 onClick = { showHabitEditor = !showHabitEditor }
             )
@@ -182,30 +182,36 @@ fun RulesAiSection(
 
         // 3. Recent Captured Payment Events
         Row(
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(end = 12.dp),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            SmallTitle(text = "第三步 · 最近捕获的支付事件 (${rawEvents.size})")
+            SmallTitle(
+                text = "第三步 · 最近捕获的支付事件 (${rawEvents.size})",
+                modifier = Modifier.weight(1f)
+            )
             if (rawEvents.isNotEmpty()) {
-                LiquidGlassPill(
-                    modifier = Modifier.padding(end = 12.dp),
-                    accentColor = LedgerColors.IncomeGreen,
-                    selected = true,
-                    enabled = !exportingEvents,
-                    contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 12.dp, vertical = 6.dp),
-                    onClick = {
-                        val ts = SimpleDateFormat("yyyyMMdd_HHmm", Locale.getDefault()).format(Date())
-                        exportEventsLauncher.launch("LspLedger_events_$ts.json")
-                    }
-                ) {
-                    Text(
-                        text = if (exportingEvents) "导出中..." else "一键导出 (.json)",
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = LedgerColors.IncomeGreen
-                    )
-                }
+                Text(
+                    text = if (exportingEvents) "导出中..." else "导出",
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.Medium,
+                    color = if (exportingEvents) {
+                        MiuixTheme.colorScheme.onSurfaceVariantSummary
+                    } else {
+                        MiuixTheme.colorScheme.primary
+                    },
+                    maxLines = 1,
+                    softWrap = false,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(8.dp))
+                        .clickable(enabled = !exportingEvents) {
+                            val ts = SimpleDateFormat("yyyyMMdd_HHmm", Locale.getDefault()).format(Date())
+                            exportEventsLauncher.launch("LspLedger_events_$ts.json")
+                        }
+                        .padding(horizontal = 10.dp, vertical = 6.dp)
+                )
             }
         }
         if (rawEvents.isEmpty()) {
@@ -300,7 +306,7 @@ fun RulesAiSection(
                                     if (localAiBackend != LocalAiBackend.PLAN_A_BGE && Settings.canDrawOverlays(context)) {
                                         val instantType = LocalSlmEngine.detectDefiniteDirection(ev.rawText)
                                             ?: fallbackEval.recordType
-                                        val initCat = if (instantType == com.lspledger.app.data.RecordType.EXPENSE) "其他支出" else "其他收入"
+                                        val initCat = if (instantType == com.lspledger.app.data.RecordType.EXPENSE) "其他" else "其他收入"
                                         FloatingConfirmService.show(
                                             context = context,
                                             source = ev.source,
@@ -377,6 +383,7 @@ fun RulesAiSection(
 }
 
 private fun formatEventSource(source: String): String = when {
+    source.startsWith("SMS") -> "银行短信"
     source.startsWith("WECHAT") -> "微信"
     source.startsWith("ALIPAY") -> "支付宝"
     source.startsWith("UNIONPAY") -> "云闪付"

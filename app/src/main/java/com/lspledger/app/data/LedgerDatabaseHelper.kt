@@ -109,7 +109,7 @@ class LedgerDatabaseHelper(context: Context) : SQLiteOpenHelper(
             "娱乐" to "#00B894",
             "医疗" to "#E84393",
             "学习" to "#0984E3",
-            "其他支出" to "#636E72",
+            "其他" to "#636E72",
             "工资" to "#00B894",
             "奖金" to "#00CEC9",
             "理财" to "#0984E3",
@@ -131,7 +131,7 @@ class LedgerDatabaseHelper(context: Context) : SQLiteOpenHelper(
             "娱乐" to "#5B9784",
             "医疗" to "#BE6E86",
             "学习" to "#4E7E96",
-            "其他支出" to "#7D8696",
+            "其他" to "#7D8696",
             "工资" to "#4A9378",
             "奖金" to "#5496A0",
             "理财" to "#597BB2",
@@ -153,7 +153,7 @@ class LedgerDatabaseHelper(context: Context) : SQLiteOpenHelper(
             "娱乐" to "entertainment",
             "医疗" to "medical",
             "学习" to "study",
-            "其他支出" to "other_expense",
+            "其他" to "other_expense",
             "工资" to "salary",
             "奖金" to "bonus",
             "理财" to "invest",
@@ -236,7 +236,7 @@ class LedgerDatabaseHelper(context: Context) : SQLiteOpenHelper(
             DefaultCat("娱乐", RecordType.EXPENSE, "#00B894", "entertainment"),
             DefaultCat("医疗", RecordType.EXPENSE, "#E84393", "medical"),
             DefaultCat("学习", RecordType.EXPENSE, "#0984E3", "study"),
-            DefaultCat("其他支出", RecordType.EXPENSE, "#636E72", "other_expense"),
+            DefaultCat("其他", RecordType.EXPENSE, "#636E72", "other_expense"),
             DefaultCat("工资", RecordType.INCOME, "#00B894", "salary"),
             DefaultCat("奖金", RecordType.INCOME, "#00CEC9", "bonus"),
             DefaultCat("理财", RecordType.INCOME, "#0984E3", "invest"),
@@ -257,8 +257,54 @@ class LedgerDatabaseHelper(context: Context) : SQLiteOpenHelper(
 
     override fun onOpen(db: SQLiteDatabase) {
         super.onOpen(db)
-        // Ensure auto-created '房租' category doesn't collide with '购物' (#FF9F43)
-        db.execSQL("UPDATE categories SET color_hex = '#6C5CE7' WHERE name = '房租' AND color_hex = '#FF9F43'")
+        if (!db.isReadOnly) {
+            migrateExpenseCategories(db)
+        }
+    }
+
+    /**
+     * Cleanly folds legacy '房租' into '居住' and renames '其他支出' -> '其他'
+     * without losing any historical transactions.
+     */
+    private fun migrateExpenseCategories(db: SQLiteDatabase) {
+        runCatching {
+            // 1. Fold '房租' -> '居住' (fallback to '其他'/'其他支出' if '居住' absent)
+            var rentId: Long? = null
+            db.rawQuery("SELECT id FROM categories WHERE name = '房租' AND type = 'EXPENSE' LIMIT 1", null).use { c ->
+                if (c.moveToFirst()) rentId = c.getLong(0)
+            }
+            if (rentId != null) {
+                var targetId: Long? = null
+                db.rawQuery(
+                    "SELECT id FROM categories WHERE type = 'EXPENSE' AND name IN ('居住', '其他', '其他支出') ORDER BY CASE name WHEN '居住' THEN 0 WHEN '其他' THEN 1 ELSE 2 END LIMIT 1",
+                    null
+                ).use { c ->
+                    if (c.moveToFirst()) targetId = c.getLong(0)
+                }
+                if (targetId != null && targetId != rentId) {
+                    db.execSQL("UPDATE transactions SET category_id = ? WHERE category_id = ?", arrayOf(targetId, rentId))
+                }
+                db.execSQL("DELETE FROM categories WHERE id = ?", arrayOf(rentId))
+            }
+
+            // 2. Rename '其他支出' -> '其他' (merging if '其他' already exists)
+            var oldOtherId: Long? = null
+            var newOtherId: Long? = null
+            db.rawQuery("SELECT id FROM categories WHERE name = '其他支出' AND type = 'EXPENSE' LIMIT 1", null).use { c ->
+                if (c.moveToFirst()) oldOtherId = c.getLong(0)
+            }
+            db.rawQuery("SELECT id FROM categories WHERE name = '其他' AND type = 'EXPENSE' LIMIT 1", null).use { c ->
+                if (c.moveToFirst()) newOtherId = c.getLong(0)
+            }
+            if (oldOtherId != null) {
+                if (newOtherId == null) {
+                    db.execSQL("UPDATE categories SET name = '其他' WHERE id = ?", arrayOf(oldOtherId))
+                } else if (newOtherId != oldOtherId) {
+                    db.execSQL("UPDATE transactions SET category_id = ? WHERE category_id = ?", arrayOf(newOtherId, oldOtherId))
+                    db.execSQL("DELETE FROM categories WHERE id = ?", arrayOf(oldOtherId))
+                }
+            }
+        }
     }
 
     companion object {

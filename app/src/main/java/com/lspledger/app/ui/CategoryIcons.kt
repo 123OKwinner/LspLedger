@@ -54,7 +54,7 @@ object CategoryIcons {
         CategoryIconOption("shopping", "购物", Icons.Rounded.ShoppingBag),
         CategoryIconOption("clothes", "服饰", Icons.Rounded.Checkroom),
         CategoryIconOption("phone", "数码通讯", Icons.Rounded.PhoneAndroid),
-        CategoryIconOption("home", "居住房租", Icons.Rounded.Home),
+        CategoryIconOption("home", "居住", Icons.Rounded.Home),
         CategoryIconOption("electric", "水电燃气", Icons.Rounded.ElectricBolt),
         CategoryIconOption("entertainment", "游戏娱乐", Icons.Rounded.SportsEsports),
         CategoryIconOption("movie", "电影", Icons.Rounded.Movie),
@@ -72,7 +72,7 @@ object CategoryIcons {
         CategoryIconOption("savings", "储蓄收入", Icons.Rounded.Savings),
         CategoryIconOption("work", "兼职副业", Icons.Rounded.Work),
         CategoryIconOption("money", "零花退款", Icons.Rounded.AttachMoney),
-        CategoryIconOption("other_expense", "其他支出", Icons.Rounded.ReceiptLong),
+        CategoryIconOption("other_expense", "其他", Icons.Rounded.ReceiptLong),
         CategoryIconOption("category", "通用", Icons.Rounded.Category)
     )
 
@@ -100,7 +100,7 @@ object CategoryIcons {
         name.contains("理财") || name.contains("收益") -> "invest"
         name.contains("红包") -> "redpacket"
         name.contains("其他收入") -> "savings"
-        name.contains("其他支出") -> "other_expense"
+        name == "其他" || name.contains("其他支出") -> "other_expense"
         else -> "category"
     }
 }

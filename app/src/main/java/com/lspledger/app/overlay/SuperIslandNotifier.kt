@@ -179,7 +179,7 @@ object SuperIslandNotifier {
             clean.contains("退款") -> "退"
             clean.contains("工资") -> "薪"
             clean.contains("理财") -> "理"
-            clean == "其他支出" -> "支"
+            clean == "其他" || clean == "其他支出" -> "支"
             clean == "其他收入" -> "收"
             clean.isNotEmpty() -> clean.take(1)
             else -> if (type == RecordType.EXPENSE) "支" else "收"

@@ -33,7 +33,7 @@ object BgeOnlineClassifier {
         "交通" to "出行交通 打车 滴滴出行 高德打车 快车 车费 公交 地铁 火车 机票 加油 停车 顺丰 快递",
         "购物" to "购物消费 淘宝 京东 天猫 拼多多 自营旗舰店 购买 超市 百货 服饰 数码 蓝牙耳机 日用品",
         "娱乐" to "休闲娱乐 猫眼电影 淘票票 电影票 购票 游戏 影音 会员 抖音 哔哩哔哩 健身 KTV",
-        "房租" to "房租 租金 房东 租房 押金",
+        "居住" to "房租 租金 房东 租房 押金 物业 水电 燃气 宽带",
         "居住" to "居住 物业费 水费 供水 电费 国家电网 供电 燃气 宽带 生活缴费 家具 家电",
         "生活缴费" to "生活缴费 水费 电费 国家电网 燃气费 物业费 宽带 话费 供暖",
         "医疗" to "医疗 健康 医院 诊所 老百姓大药房 药房 药店 买药 体检 挂号 口腔",
@@ -45,7 +45,7 @@ object BgeOnlineClassifier {
         "退款" to "退款 退货 售后 淘宝退款 原路退回 撤销",
         "理财" to "理财 基金 股票 收益 分红 利息",
         "理财收益" to "理财收益 基金 分红 利息",
-        "其他支出" to "其他支出 微信转账转出 个人转账 日常杂项",
+        "其他" to "其他 其他支出 微信转账转出 个人转账 日常杂项",
         "其他收入" to "其他收入 微信转账已收款 淘宝商品退款 零星收入"
     )
 
@@ -134,7 +134,7 @@ object BgeOnlineClassifier {
                 isBill = false,
                 recordType = RecordType.EXPENSE,
                 amountCents = amountCents,
-                category = "其他支出",
+                category = "其他",
                 note = cleanText.take(16),
                 latencyMs = System.currentTimeMillis() - startMs,
                 rawOutput = "BGE: incoming pending transfer ignored"
@@ -152,7 +152,7 @@ object BgeOnlineClassifier {
 
         val candidates = categories.filter { it.type == predictedType }
         if (candidates.isEmpty()) {
-            val fb = if (predictedType == RecordType.EXPENSE) "其他支出" else "其他收入"
+            val fb = if (predictedType == RecordType.EXPENSE) "其他" else "其他收入"
             return LocalSlmResult(
                 ok = true,
                 isBill = true,

@@ -85,7 +85,9 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.lspledger.app.data.AiConfig
 import com.lspledger.app.data.AppPreferences
+import com.lspledger.app.data.AppUpdateChecker
 import com.lspledger.app.data.CategoryEntity
+import com.lspledger.app.data.UpdateCheckResult
 import com.lspledger.app.data.DailyStat
 import com.lspledger.app.data.LedgerEventBus
 import com.lspledger.app.data.LedgerRepository
@@ -103,6 +105,7 @@ import com.lspledger.app.ui.OnboardingOverlay
 import com.lspledger.app.ui.RulesAiSection
 import com.lspledger.app.ui.SettingsPage
 import com.lspledger.app.ui.StatsSection
+import com.lspledger.app.ui.UpdateDialogOverlay
 import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.basic.FloatingActionButton
 import top.yukonga.miuix.kmp.basic.Icon
@@ -196,6 +199,19 @@ private fun LspLedgerRootScreen() {
     var lastSheetItem by remember { mutableStateOf<TransactionItem?>(null) }
     var sheetSessionKey by remember { mutableIntStateOf(0) }
     var showCategoryManager by remember { mutableStateOf(false) }
+    var updateDialogResult by remember { mutableStateOf<UpdateCheckResult?>(null) }
+
+    LaunchedEffect(Unit) {
+        if (appPrefs.isAutoCheckUpdateEnabled()) {
+            val elapsed = System.currentTimeMillis() - appPrefs.getLastUpdateCheckAt()
+            if (elapsed > 12L * 60L * 60L * 1000L) {
+                val res = AppUpdateChecker.checkLatest(context)
+                if (res.ok && res.hasAnyUpdate) {
+                    updateDialogResult = res
+                }
+            }
+        }
+    }
 
     LaunchedEffect(pagerState) {
         snapshotFlow { pagerState.currentPage }.collect { page ->
@@ -396,7 +412,8 @@ private fun LspLedgerRootScreen() {
                         },
                         onChangeSyncInterval = { appPrefs.setWebDavSyncInterval(it) },
                         onWebDavSynced = { appPrefs.setLastWebDavSyncAt(it) },
-                        onReopenOnboarding = { forceShowOnboarding = true }
+                        onReopenOnboarding = { forceShowOnboarding = true },
+                        onShowUpdateResult = { updateDialogResult = it }
                     )
                 }
             }
@@ -455,6 +472,11 @@ private fun LspLedgerRootScreen() {
             onDeleteCategory = { id ->
                 scope.launch { repository.deleteCategory(id) }
             }
+        )
+
+        UpdateDialogOverlay(
+            result = updateDialogResult,
+            onDismiss = { updateDialogResult = null }
         )
 
         OnboardingOverlay(

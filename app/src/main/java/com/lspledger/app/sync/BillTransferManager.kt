@@ -196,13 +196,11 @@ object BillTransferManager {
                 when {
                     !isWeChat && rawCat.isNotEmpty() && rawCat != "/" -> rawCat
                     ruleGuess.matched -> ruleGuess.category
-                    else -> if (recordType == RecordType.EXPENSE) "其他支出" else "其他收入"
+                    else -> if (recordType == RecordType.EXPENSE) "其他" else "其他收入"
                 }
             }
 
-            val catId = if (resolvedCategoryName == "房租") {
-                repo.findOrCreateCategoryIdSync("房租", RecordType.EXPENSE, "#6C5CE7", "home")
-            } else if (isYimu && resolvedCategoryName.isNotEmpty()) {
+            val catId = if (isYimu && resolvedCategoryName.isNotEmpty()) {
                 repo.findOrCreateCategoryIdSync(
                     name = resolvedCategoryName,
                     type = recordType,
@@ -263,12 +261,12 @@ object BillTransferManager {
             c in setOf("出行交通", "公交地铁", "打车", "交通", "交通出行", "加油", "停车") -> "交通"
             c in setOf("购物消费", "购物", "日用百货", "服饰", "数码") -> "购物"
             c in setOf("休闲娱乐", "娱乐", "影音娱乐", "游戏", "运动健身") -> "娱乐"
-            c in setOf("房租", "住房", "租房") -> "房租"
-            c in setOf("生活缴费", "水电煤", "话费", "通讯", "物业") -> "生活缴费"
+            c in setOf("房租", "住房", "租房", "居住") -> "居住"
+            c in setOf("生活缴费", "水电煤", "话费", "通讯", "物业") -> "居住"
             c in setOf("医疗", "就医", "药品", "医疗健康") -> "医疗"
             c.contains("红包") -> "红包"
             c.contains("转账") -> "转账"
-            c.isEmpty() -> "其他支出"
+            c.isEmpty() -> "其他"
             else -> c
         }
     }

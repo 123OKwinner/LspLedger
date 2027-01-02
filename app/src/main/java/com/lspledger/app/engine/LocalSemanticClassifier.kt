@@ -48,7 +48,7 @@ object LocalSemanticClassifier {
             "Steam 腾讯游戏 网易游戏 电影 猫眼 淘票票 抖音 哔哩哔哩 B站 爱奇艺 优酷 网易云音乐 QQ音乐",
             "KTV 剧本杀 密室 健身 造型 理发 深度求索 OpenAI VMISS 服务器 会员 娱乐 游戏"
         ),
-        "房租" to listOf(
+        "居住" to listOf(
             "房租 房东 物业费 租金 住房 供水 水费 电费 供电 电力 燃气 中燃 宽带 生活缴费 暖气"
         ),
         "生活缴费" to listOf(
@@ -111,7 +111,7 @@ object LocalSemanticClassifier {
                 isBill = false,
                 recordType = RecordType.EXPENSE,
                 amountCents = amountCents,
-                category = "其他支出",
+                category = "其他",
                 note = cleanText.take(16),
                 latencyMs = System.currentTimeMillis() - startMs,
                 rawOutput = "PlanA-Ngram: incoming pending transfer ignored"
@@ -123,7 +123,7 @@ object LocalSemanticClassifier {
         val queryGrams = extractCharNgrams(cleanText)
         val candidates = categories.filter { it.type == predictedType }
         if (candidates.isEmpty() || queryGrams.isEmpty()) {
-            val fallback = if (predictedType == RecordType.EXPENSE) "其他支出" else "其他收入"
+            val fallback = if (predictedType == RecordType.EXPENSE) "其他" else "其他收入"
             return LocalSlmResult(
                 ok = true,
                 isBill = true,
@@ -193,7 +193,7 @@ object LocalSemanticClassifier {
         }
 
         val bestEntry = catScores.maxByOrNull { it.value }
-        val defaultFallback = if (predictedType == RecordType.EXPENSE) "其他支出" else "其他收入"
+        val defaultFallback = if (predictedType == RecordType.EXPENSE) "其他" else "其他收入"
         val bestCategory = if (bestEntry != null && bestEntry.value >= 1.2) {
             bestEntry.key
         } else {

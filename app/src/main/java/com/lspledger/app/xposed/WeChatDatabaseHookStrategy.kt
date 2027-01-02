@@ -42,6 +42,22 @@ class WeChatDatabaseHookStrategy(
                 }.getOrNull(),
                 runCatching {
                     clazz.getDeclaredMethod(
+                        "insert",
+                        String::class.java,
+                        String::class.java,
+                        ContentValues::class.java
+                    )
+                }.getOrNull(),
+                runCatching {
+                    clazz.getDeclaredMethod(
+                        "replace",
+                        String::class.java,
+                        String::class.java,
+                        ContentValues::class.java
+                    )
+                }.getOrNull(),
+                runCatching {
+                    clazz.getDeclaredMethod(
                         "updateWithOnConflict",
                         String::class.java,
                         ContentValues::class.java,
@@ -92,6 +108,9 @@ class WeChatDatabaseHookStrategy(
                 if (type == TYPE_GROUP_SYSTEM && !SYSTEM_BILL_KEYWORDS.any { content.contains(it) }) {
                     return
                 }
+                if ((type == TYPE_APP_MSG || type == TYPE_SERVICE_BIZ) && !looksLikeWeChatBillCard(content)) {
+                    return
+                }
                 content
             }
             TABLE_APP_MESSAGE -> {
@@ -121,6 +140,15 @@ class WeChatDatabaseHookStrategy(
         }
 
         val isSend = values.getAsInteger("isSend")
+        if (table == TABLE_MESSAGE && type == TYPE_TRANSFER) {
+            // Skip "微信转账已被接收" (paySubType=3, isSend=0): we already recorded the outgoing
+            // transfer when the user sent it (paySubType=1, isSend=1); recipient accepting it
+            // does not move new money and previously caused a duplicate INCOME entry!
+            val paySubType = extractXmlTag(rawBody, "paysubtype")
+            if (paySubType == "3" && isSend == 0) {
+                return
+            }
+        }
         if (table == TABLE_MESSAGE && type == TYPE_RED_PACKAGE) {
             // Skip unclaimed incoming red packet bubbles in group/private chats (isSend != 1),
             // and skip red packet bubbles without explicit <feedesc> amount (actual claimed red packets
@@ -205,7 +233,8 @@ class WeChatDatabaseHookStrategy(
                 if (wishing.isNotEmpty()) parts.add(wishing)
                 if (chatUser.isNotEmpty()) parts.add("对方:$chatUser")
             }
-            type == TYPE_MSG_BOX || (table == TABLE_APP_MESSAGE && type == APPMSG_TYPE_ARTICLE) -> {
+            type == TYPE_MSG_BOX || type == TYPE_APP_MSG || type == TYPE_SERVICE_BIZ ||
+                (table == TABLE_APP_MESSAGE && type == APPMSG_TYPE_ARTICLE) -> {
                 if (title.isNotEmpty()) parts.add(title)
                 if (displayName.isNotEmpty() && displayName != "微信支付") parts.add("商户:$displayName")
                 if (des.isNotEmpty()) parts.add(des.replace("\n", " "))
@@ -218,6 +247,13 @@ class WeChatDatabaseHookStrategy(
         if (payTools.isNotEmpty()) parts.add("方式:$payTools")
         if (payShop.isNotEmpty()) parts.add("对象:$payShop")
         return parts.joinToString(" | ")
+    }
+
+    private fun looksLikeWeChatBillCard(content: String): Boolean {
+        // Relaxed front-end filter: pass any card containing a bill/payment keyword + a digit,
+        // and let local AI accurately decide bill vs non-bill.
+        if (!SYSTEM_BILL_KEYWORDS.any { content.contains(it) }) return false
+        return CARD_AMOUNT_REGEX.containsMatchIn(content)
     }
 
     private fun extractXmlTag(xml: String, tag: String): String {
@@ -236,17 +272,7 @@ class WeChatDatabaseHookStrategy(
     private fun dispatchToIngest(rawText: String) {
         val app = application ?: resolveCurrentApplication() ?: return
         executor.execute {
-            try {
-                val bundle = Bundle().apply {
-                    putString("source", "WECHAT_DB")
-                    putString("raw_text", rawText)
-                }
-                val reply = app.contentResolver.call(INGEST_URI, "ingest_bill", null, bundle)
-                val status = reply?.getString("status") ?: "NO_REPLY"
-                module.log(Log.INFO, TAG, "event=wechat_wcdb_dispatched status=$status")
-            } catch (t: Throwable) {
-                module.log(Log.WARN, TAG, "event=wechat_wcdb_dispatch_failed", t)
-            }
+            BillIngestDispatcher.dispatch(module, app, "WECHAT_DB", rawText, "wechat_wcdb_dispatched")
         }
     }
 
@@ -279,13 +305,24 @@ class WeChatDatabaseHookStrategy(
         const val TYPE_TRANSFER = 419430449
         const val TYPE_GROUP_SYSTEM = 10000
         const val TYPE_RED_PACKAGE = 436207665
-        val WATCHED_MSG_TYPES = setOf(TYPE_MSG_BOX, TYPE_TRANSFER, TYPE_GROUP_SYSTEM, TYPE_RED_PACKAGE)
+        const val TYPE_APP_MSG = 49
+        const val TYPE_SERVICE_BIZ = 285212721
+        val WATCHED_MSG_TYPES = setOf(
+            TYPE_MSG_BOX,
+            TYPE_TRANSFER,
+            TYPE_GROUP_SYSTEM,
+            TYPE_RED_PACKAGE,
+            TYPE_APP_MSG,
+            TYPE_SERVICE_BIZ
+        )
 
         const val APPMSG_TYPE_ARTICLE = 5
         const val APPMSG_TYPE_TRANSFER = 2000
 
         val SYSTEM_BILL_KEYWORDS = listOf(
-            "支付", "收款", "付款", "扣款", "退款", "退回", "账单", "转账", "红包", "群收款", "零钱", "消费", "到账", "￥", "¥"
+            "支付", "收款", "付款", "扣款", "扣费", "退款", "退回", "账单", "转账",
+            "红包", "群收款", "零钱", "消费", "到账", "乘车", "免密", "实付", "交易", "￥", "¥"
         )
+        val CARD_AMOUNT_REGEX = Regex("\\d+(?:\\.\\d{1,2})?")
     }
 }

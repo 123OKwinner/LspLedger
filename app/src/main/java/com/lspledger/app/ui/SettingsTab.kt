@@ -3,6 +3,8 @@ package com.lspledger.app.ui
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
+import android.content.Intent
+import android.net.Uri
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -21,6 +23,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.style.TextOverflow
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -36,13 +39,16 @@ import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.lspledger.app.BuildConfig
 import com.lspledger.app.XposedStatus
 import com.lspledger.app.data.AppLogStore
 import com.lspledger.app.data.AppPreferences
+import com.lspledger.app.data.AppUpdateChecker
 import com.lspledger.app.data.CategoryEntity
 import com.lspledger.app.data.CustomRuleEntity
 import com.lspledger.app.data.LedgerRepository
 import com.lspledger.app.data.TransactionItem
+import com.lspledger.app.data.UpdateCheckResult
 import com.lspledger.app.data.WebDavConfig
 import com.lspledger.app.data.WebDavSyncInterval
 import com.lspledger.app.overlay.SuperIslandNotifier
@@ -84,7 +90,8 @@ fun SettingsPage(
     onSaveWebDavConfig: (String, String, String, String) -> Unit,
     onChangeSyncInterval: (WebDavSyncInterval) -> Unit,
     onWebDavSynced: (Long) -> Unit,
-    onReopenOnboarding: () -> Unit
+    onReopenOnboarding: () -> Unit,
+    onShowUpdateResult: (UpdateCheckResult) -> Unit = {}
 ) {
     val scrollBehavior = MiuixScrollBehavior()
     Scaffold(
@@ -148,12 +155,14 @@ fun SettingsPage(
                                 val pkg = ctxForRoot.packageName
                                 val cmd = listOf(
                                     "dumpsys deviceidle whitelist +$pkg",
-                                    "appops set $pkg RUN_IN_BACKGROUND allow",
-                                    "appops set $pkg RUN_ANY_IN_BACKGROUND allow",
-                                    "appops set $pkg SYSTEM_ALERT_WINDOW allow",
-                                    "appops set $pkg BOOT_COMPLETED allow",
-                                    "appops set $pkg 10021 allow",
-                                    "appops set $pkg 10008 allow",
+                                    "appops set --user 0 $pkg RUN_IN_BACKGROUND allow",
+                                    "appops set --user 0 $pkg RUN_ANY_IN_BACKGROUND allow",
+                                    "appops set --user 0 $pkg SYSTEM_ALERT_WINDOW allow",
+                                    "appops set --user 0 $pkg BOOT_COMPLETED allow",
+                                    "appops set --user 0 $pkg 10021 allow",
+                                    "appops set --uid $pkg 10021 allow",
+                                    "appops set --user 0 $pkg 10008 allow",
+                                    "appops set --uid $pkg 10008 allow",
                                     "pm grant --user 0 $pkg android.permission.POST_NOTIFICATIONS",
                                     "appops set --user 0 $pkg POST_NOTIFICATION allow",
                                     "appops set --uid $pkg POST_NOTIFICATION allow",
@@ -221,7 +230,7 @@ fun SettingsPage(
                             .padding(horizontal = 16.dp, vertical = 6.dp)
                     ) {
                         MiuixSegmentedSwitch(
-                            options = listOf("手动弹窗确认", "全自动记账 (灵动岛/Toast)"),
+                            options = listOf("手动弹窗确认", "全自动记账"),
                             selectedIndex = if (autoRecordToastOnly) 1 else 0,
                             accentColor = LedgerColors.IncomeGreen,
                             onSelect = { idx -> onToggleAutoRecordToastOnly(idx == 1) }
@@ -334,7 +343,7 @@ fun SettingsPage(
                                     },
                                     modifier = Modifier.weight(1f)
                                 ) {
-                                    Text(text = "导出 JSON", fontSize = 13.sp)
+                                    Text(text = "导出 JSON", fontSize = 13.sp, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
                                 }
                                 Button(
                                     onClick = {
@@ -345,7 +354,7 @@ fun SettingsPage(
                                     },
                                     modifier = Modifier.weight(1f)
                                 ) {
-                                    Text(text = "复制报告", fontSize = 13.sp)
+                                    Text(text = "复制报告", fontSize = 13.sp, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
                                 }
                                 Button(
                                     onClick = {
@@ -354,11 +363,93 @@ fun SettingsPage(
                                     },
                                     modifier = Modifier.weight(0.65f)
                                 ) {
-                                    Text(text = "清空", fontSize = 13.sp)
+                                    Text(text = "清空", fontSize = 13.sp, maxLines = 1, softWrap = false)
                                 }
                             }
                         }
                     }
+                }
+            }
+
+            item(key = "about_update_title") { SmallTitle(text = "六 · 关于项目与检查更新") }
+            item(key = "about_update_card") {
+                val aboutCtx = LocalContext.current
+                val aboutScope = rememberCoroutineScope()
+                val aboutPrefs = remember { AppPreferences(aboutCtx) }
+                var autoCheckUpdate by remember { mutableStateOf(aboutPrefs.isAutoCheckUpdateEnabled()) }
+                var checkingUpdate by remember { mutableStateOf(false) }
+
+                Card(modifier = Modifier.fillMaxWidth()) {
+                    BasicComponent(
+                        title = "GitHub 开源项目地址",
+                        summary = AppUpdateChecker.REPO_DISPLAY,
+                        onClick = {
+                            runCatching {
+                                aboutCtx.startActivity(
+                                    Intent(Intent.ACTION_VIEW, Uri.parse(AppUpdateChecker.REPO_URL))
+                                )
+                            }.onFailure {
+                                Toast.makeText(aboutCtx, "无法打开浏览器", Toast.LENGTH_SHORT).show()
+                            }
+                        },
+                        endActions = {
+                            LiquidGlassPill(
+                                accentColor = MiuixTheme.colorScheme.primary,
+                                selected = true,
+                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                                onClick = {
+                                    val cm = aboutCtx.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                                    cm.setPrimaryClip(ClipData.newPlainText("LspLedgerGitHub", AppUpdateChecker.REPO_URL))
+                                    Toast.makeText(aboutCtx, "已复制 GitHub 项目地址", Toast.LENGTH_SHORT).show()
+                                }
+                            ) {
+                                Text(
+                                    text = "复制",
+                                    fontSize = 11.sp,
+                                    color = MiuixTheme.colorScheme.primary,
+                                    maxLines = 1,
+                                    softWrap = false
+                                )
+                            }
+                        }
+                    )
+                    SuperArrow(
+                        title = if (checkingUpdate) "正在检查更新..." else "检查更新",
+                        summary = "当前版本 v${BuildConfig.VERSION_NAME} · 同时检查 APP 与 0.5B 记账特化模型更新",
+                        enabled = !checkingUpdate,
+                        onClick = {
+                            if (checkingUpdate) return@SuperArrow
+                            checkingUpdate = true
+                            aboutScope.launch {
+                                val res = AppUpdateChecker.checkLatest(aboutCtx)
+                                checkingUpdate = false
+                                if (!res.ok) {
+                                    Toast.makeText(aboutCtx, res.error ?: "检查更新失败", Toast.LENGTH_LONG).show()
+                                } else if (res.hasAnyUpdate) {
+                                    onShowUpdateResult(res)
+                                } else {
+                                    Toast.makeText(
+                                        aboutCtx,
+                                        "已是最新版本 ${res.latestTag}（APP 与 0.5B 特化模型均为最新）",
+                                        Toast.LENGTH_SHORT
+                                    ).show()
+                                }
+                            }
+                        }
+                    )
+                    SuperSwitch(
+                        title = "启动时提示更新",
+                        summary = if (autoCheckUpdate) {
+                            "已开启：发现新版 APP 或新版 0.5B 记账特化模型时自动弹窗提醒"
+                        } else {
+                            "已关闭：仅手动点击「检查更新」时联网检测"
+                        },
+                        checked = autoCheckUpdate,
+                        onCheckedChange = { enabled ->
+                            autoCheckUpdate = enabled
+                            aboutPrefs.setAutoCheckUpdateEnabled(enabled)
+                        }
+                    )
                 }
             }
         }

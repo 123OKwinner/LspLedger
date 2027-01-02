@@ -22,7 +22,7 @@ data class LocalSlmResult(
     val isBill: Boolean = false,
     val recordType: RecordType = RecordType.EXPENSE,
     val amountCents: Long? = null,
-    val category: String = "其他支出",
+    val category: String = "其他",
     val note: String = "",
     val latencyMs: Long = 0L,
     val rawOutput: String = "",
@@ -369,7 +369,7 @@ object LocalSlmEngine {
             }
 
             val expenseNames = categories.filter { it.type == RecordType.EXPENSE }.map { it.name }
-                .ifEmpty { listOf("餐饮", "交通", "购物", "娱乐", "生活缴费", "医疗", "红包", "转账", "其他支出") }
+                .ifEmpty { listOf("餐饮", "交通", "购物", "娱乐", "居住", "医疗", "学习", "红包", "转账", "其他") }
             val incomeNames = categories.filter { it.type == RecordType.INCOME }.map { it.name }
                 .ifEmpty { listOf("工资", "红包", "转账", "退款", "理财收益", "其他收入") }
 
@@ -390,13 +390,13 @@ object LocalSlmEngine {
             val trafficCat = expenseNames.firstOrNull { it == "交通" } ?: expenseNames.first()
             val shopCat = expenseNames.firstOrNull { it == "购物" } ?: expenseNames.first()
             val funCat = expenseNames.firstOrNull { it == "娱乐" } ?: expenseNames.first()
-            val lifeCat = expenseNames.firstOrNull { it == "居住" || it == "生活缴费" || it == "房租" } ?: expenseNames.first()
+            val lifeCat = expenseNames.firstOrNull { it == "居住" || it == "生活缴费" } ?: expenseNames.first()
             val medCat = expenseNames.firstOrNull { it == "医疗" } ?: expenseNames.first()
             val studyCat = expenseNames.firstOrNull { it == "学习" } ?: expenseNames.first()
-            val outTransferCat = expenseNames.firstOrNull { it == "转账" } ?: expenseNames.firstOrNull { it == "其他支出" } ?: expenseNames.first()
+            val outTransferCat = expenseNames.firstOrNull { it == "转账" } ?: expenseNames.firstOrNull { it == "其他" } ?: expenseNames.first()
             val inTransferCat = incomeNames.firstOrNull { it == "转账" } ?: incomeNames.firstOrNull { it == "其他收入" } ?: incomeNames.first()
             val refundCat = incomeNames.firstOrNull { it == "退款" } ?: incomeNames.firstOrNull { it == "其他收入" } ?: incomeNames.first()
-            val otherExpCat = expenseNames.firstOrNull { it == "其他支出" } ?: expenseNames.last()
+            val otherExpCat = expenseNames.firstOrNull { it == "其他" || it == "其他支出" } ?: expenseNames.last()
 
             // Compact, zero-dilution static prefix (persisted as disk KV snapshot -> fast cold start).
             // For our LoRA fine-tuned 0.5B ledger model, use the exact 3-line specialized system prompt
@@ -558,7 +558,11 @@ object LocalSlmEngine {
             rawText.contains("转账") -> allowed.firstOrNull { it.contains("转账") }
             rawText.contains("退款") || rawText.contains("退回") -> allowed.firstOrNull { it.contains("退款") }
             else -> null
-        } ?: if (definiteDir == RecordType.EXPENSE) "其他支出" else "其他收入"
+        } ?: if (definiteDir == RecordType.EXPENSE) {
+            expenseNames.firstOrNull { it == "其他" || it == "其他支出" } ?: expenseNames.last()
+        } else {
+            incomeNames.firstOrNull { it == "其他收入" } ?: incomeNames.last()
+        }
 
         return result.copy(
             recordType = definiteDir,
@@ -612,7 +616,11 @@ object LocalSlmEngine {
         val matchedCategory = allowed.firstOrNull { it == rawCategory }
             ?: allowed.firstOrNull { rawCategory.contains(it) || it.contains(rawCategory) }
             ?: mapCategorySynonym(rawCategory, allowed)
-            ?: if (recordType == RecordType.EXPENSE) "其他支出" else "其他收入"
+            ?: if (recordType == RecordType.EXPENSE) {
+                allowed.firstOrNull { it == "其他" || it == "其他支出" } ?: allowed.last()
+            } else {
+                allowed.firstOrNull { it == "其他收入" } ?: allowed.last()
+            }
 
         val note = parts.getOrNull(3).orEmpty().trim().take(20)
 
@@ -635,7 +643,7 @@ object LocalSlmEngine {
         fun esc(s: String) = s.replace("\\", "\\\\").replace("\"", "\\\"").replace("|", "")
         val expRule = expenseNames.distinct().joinToString(" | ") { "\"${esc(it)}\"" }
         val incRule = incomeNames.distinct().joinToString(" | ") { "\"${esc(it)}\"" }
-        val fallbackExp = esc(expenseNames.firstOrNull { it == "其他支出" } ?: expenseNames.last())
+        val fallbackExp = esc(expenseNames.firstOrNull { it == "其他" || it == "其他支出" } ?: expenseNames.last())
         return buildString {
             append("root ::= expense-line | income-line | ignore-line\n")
             append("expense-line ::= \"支出|\" amount \"|\" exp-cat \"|\" note \"\\n\"?\n")
@@ -652,7 +660,7 @@ object LocalSlmEngine {
         if (raw.isBlank()) return null
         val groups = listOf(
             listOf("电影", "音乐", "视频", "游戏", "会员", "KTV", "演出") to listOf("娱乐", "休闲"),
-            listOf("水电", "燃气", "电费", "水费", "物业", "宽带") to listOf("生活缴费", "居住", "房租"),
+            listOf("水电", "燃气", "电费", "水费", "物业", "宽带", "房租") to listOf("居住", "生活缴费"),
             listOf("医院", "药房", "药店", "买药", "体检") to listOf("医疗", "健康"),
             listOf("书籍", "课程", "专栏", "培训", "教育") to listOf("学习", "教育"),
             listOf("加油", "打车", "单车", "地铁", "公交", "机票", "高铁") to listOf("交通", "出行"),
